@@ -1,19 +1,617 @@
-<!doctype html>
-<html>
-	<head>
-		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width" />
-		<title>My static Space</title>
-		<link rel="stylesheet" href="style.css" />
-	</head>
-	<body>
-		<div class="card">
-			<h1>Welcome to your static Space!</h1>
-			<p>You can modify this app directly by editing <i>index.html</i> in the Files and versions tab.</p>
-			<p>
-				Also don't forget to check the
-				<a href="https://huggingface.co/docs/hub/spaces" target="_blank">Spaces documentation</a>.
-			</p>
-		</div>
-	</body>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API Contract Guardian</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet">
+<style>
+  /* Ivory, ink navy and champagne gold */
+  :root {
+    --bg:#faf7f0; --card:rgba(255,255,255,.78); --border:rgba(150,115,45,.22);
+    --text:#141b34; --muted:#585d70; --editor:#fffdf9; --editor-text:#1b2341;
+    --accent:#80590f; --accent2:#1e2a52; --gold:#c9a45c;
+    --danger:#a3123a; --ok:#0b6b4f; --shadow:0 1px 2px rgba(20,27,52,.05),0 22px 48px -26px rgba(120,90,30,.45);
+  }
+  body { background: var(--bg); color: var(--text); min-height: 100vh; }
+  .glass { background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow);
+           backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+  .muted { color: var(--muted); }
+  .code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px;
+          line-height: 1.65; tab-size: 2; background: var(--editor); color: var(--editor-text);
+          border: 1px solid var(--border); }
+  .code:focus, .field:focus, button:focus-visible, a:focus-visible, select:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; }
+  .field { background: var(--editor); color: var(--editor-text); border: 1px solid var(--border); }
+  .chip { border: 1px solid var(--border); background: var(--card); transition: .15s; }
+  .chip:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .primary { background: #09090b; color: #fff; }
+ 
+  /* ===== Premium styling and animation ===== */
+  h1 { font-family: "Playfair Display", Georgia, serif;
+       background: linear-gradient(100deg, #141b34 35%, #b8893a 50%, #141b34 65%) 0 0 / 250% 100%;
+       -webkit-background-clip: text; background-clip: text; color: transparent;
+       padding-bottom: 4px; animation: shimmer 7s linear infinite; }
+  .primary { position: relative; overflow: hidden; background: linear-gradient(120deg, #141b34, #2b3a6b);
+             color: #f8e7bd; box-shadow: 0 14px 28px -14px rgba(20,27,52,.8); transition: transform .2s, box-shadow .2s; }
+  .primary:hover { background: linear-gradient(120deg, #1d2749, #384a85); transform: translateY(-2px);
+                   box-shadow: 0 20px 34px -14px rgba(20,27,52,.8); }
+  .primary:active { transform: translateY(0); }
+  .primary::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%;
+                    background: linear-gradient(100deg, transparent, rgba(255,230,170,.35), transparent);
+                    transform: skewX(-20deg); animation: sheen 4.5s ease-in-out infinite; }
+  .orb { position: fixed; z-index: -1; width: 480px; height: 480px; border-radius: 50%;
+         filter: blur(90px); pointer-events: none; animation: drift 18s ease-in-out infinite alternate; }
+  .orb.one { top: -140px; left: -120px; background: rgba(201,164,92,.38); }
+  .orb.two { top: 30%; right: -160px; background: rgba(70,95,170,.20); animation-delay: -7s; }
+  .orb.three { bottom: -200px; left: 30%; background: rgba(224,170,140,.24); animation-delay: -12s; }
+  main > * { animation: rise .7s cubic-bezier(.2,.7,.2,1) backwards; }
+  main > :nth-child(2) { animation-delay: .08s; }
+  main > :nth-child(3) { animation-delay: .16s; }
+  main > :nth-child(4) { animation-delay: .24s; }
+  main > :nth-child(5) { animation-delay: .32s; }
+  .glass { transition: transform .3s, box-shadow .3s, border-color .3s; }
+  .glass:hover, .glass:focus-within { border-color: var(--gold);
+         box-shadow: 0 1px 2px rgba(20,27,52,.05), 0 30px 56px -26px rgba(120,90,30,.55); }
+  section > .glass:hover { transform: translateY(-4px); }
+  .chip[aria-pressed="true"] { background: #141b34; border-color: #141b34; color: #f8e7bd; }
+  #output > div { animation: line .35s ease backwards; }
+  .loading { position: relative; }
+  .loading::before { content: ""; position: absolute; left: 0; top: 0; height: 3px; width: 35%;
+         border-radius: 9px; background: linear-gradient(90deg, transparent, var(--gold), transparent);
+         animation: scan 1.2s linear infinite; }
+  @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+  @keyframes sheen { 0%, 60% { left: -60%; } 100% { left: 140%; } }
+  @keyframes drift { to { transform: translate(70px, 50px) scale(1.15); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(22px); } }
+  @keyframes line { from { opacity: 0; transform: translateX(-8px); } }
+  @keyframes scan { from { left: 0; } to { left: 65%; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body class="antialiased">
+<div class="orb one" aria-hidden="true"></div>
+<div class="orb two" aria-hidden="true"></div>
+<div class="orb three" aria-hidden="true"></div>
+<main class="max-w-7xl mx-auto px-4 py-8 space-y-6">
+ 
+  <header class="glass rounded-3xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div>
+      <h1 class="text-3xl md:text-4xl font-extrabold tracking-tight">API Contract Guardian</h1>
+      <p class="muted mt-1">Catch backend changes that break your frontend. Built by <strong>Ansh2203</strong>.</p>
+      <div class="flex flex-wrap gap-2 mt-3 text-xs">
+        <span class="chip rounded-full px-3 py-1">Breaking-change detector</span>
+        <span class="chip rounded-full px-3 py-1">FastAPI / Flask → TypeScript</span>
+        <span class="chip rounded-full px-3 py-1">Llama 3.2 3B fine-tune</span>
+      </div>
+    </div>
+    <nav class="flex flex-wrap gap-2 text-sm">
+      <a class="chip rounded-xl px-4 py-2" target="_blank" rel="noopener" href="https://huggingface.co/Ansh2203/api-contract-guardian-model">Model ↗</a>
+      <a class="chip rounded-xl px-4 py-2" target="_blank" rel="noopener" href="https://huggingface.co/datasets/Ansh2203/api-contract-guardian-dataset">Dataset ↗</a>
+    </nav>
+  </header>
+ 
+  <section class="flex flex-wrap items-center gap-2 text-sm">
+    <span class="muted mr-1">Try a preset:</span>
+    <button class="chip rounded-full px-4 py-2" data-preset="demo" aria-pressed="true">Full Demo</button>
+    <button class="chip rounded-full px-4 py-2" data-preset="rename" aria-pressed="false">Field Rename</button>
+    <button class="chip rounded-full px-4 py-2" data-preset="type" aria-pressed="false">Type Change</button>
+    <button class="chip rounded-full px-4 py-2" data-preset="nested" aria-pressed="false">Nested Object</button>
+  </section>
+ 
+  <section class="grid lg:grid-cols-2 gap-5">
+    <div class="glass rounded-2xl p-4">
+      <label for="diff" class="block font-semibold mb-2" style="color:var(--accent)">Backend API Git Diff</label>
+      <textarea id="diff" class="code w-full h-96 rounded-xl p-4 resize-y whitespace-pre" spellcheck="false" wrap="off"></textarea>
+    </div>
+    <div class="glass rounded-2xl p-4">
+      <label for="ts" class="block font-semibold mb-2" style="color:var(--accent2)">Frontend TypeScript Code</label>
+      <textarea id="ts" class="code w-full h-96 rounded-xl p-4 resize-y whitespace-pre" spellcheck="false" wrap="off"></textarea>
+    </div>
+  </section>
+ 
+  <section class="glass rounded-2xl p-4 space-y-3">
+    <label for="endpoint" class="block text-sm font-semibold">Live model endpoint <span class="muted font-normal">(optional; leave empty to use the built-in analyzer)</span></label>
+    <div class="flex flex-col md:flex-row gap-2">
+      <input id="endpoint" type="url" class="field flex-1 rounded-xl px-4 py-3 text-sm" placeholder="https://xxxx.gradio.live/api/predict">
+      <select id="mode" class="field rounded-xl px-3 py-3 text-sm" aria-label="Endpoint type">
+        <option value="auto">Auto detect</option>
+        <option value="gradio2">Gradio: 2 inputs (diff, code)</option>
+        <option value="gradio1">Gradio: 1 input (prompt)</option>
+        <option value="openai">OpenAI-compatible (vLLM)</option>
+        <option value="json">Custom JSON (Render / FastAPI)</option>
+      </select>
+      <button id="run" class="primary rounded-xl px-6 py-3 font-semibold">Analyze Contract</button>
+    </div>
+    <p class="muted text-xs">With an endpoint set, your diff and code are sent to that server. Only use a URL you trust. The server must allow CORS.</p>
+  </section>
+ 
+  <section class="glass rounded-2xl p-4" aria-live="polite">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div class="flex items-center gap-3">
+        <h2 class="font-semibold">Analysis</h2>
+        <span id="status" class="chip rounded-full px-3 py-1 text-xs">Ready</span>
+      </div>
+      <button id="copy" class="chip rounded-xl px-4 py-2 text-sm">Copy Fixed Code</button>
+    </div>
+    <pre id="output" class="code rounded-xl p-4 overflow-auto max-h-[36rem]">Press "Analyze Contract" to begin.</pre>
+    <p class="muted text-xs mt-2">The built-in analyzer is pattern-based, not the AI model. Review suggested code and type-check it before merging.</p>
+  </section>
+</main>
+ 
+<script>
+/* ===== Sample data ===== */
+const PRESETS = {
+demo: {
+diff: `diff --git a/app/schemas.py b/app/schemas.py
+@@ -4,12 +4,12 @@ from fastapi import FastAPI
+ class User(BaseModel):
+     id: int
+-    user_name: str
++    fullName: str
+     email: str
+ 
+ class OrderSummary(BaseModel):
+     order_id: int
+-    price: str
++    price: float
+     currency: str`,
+ts: `interface User {
+  id: number;
+  user_name: string;
+  email: string;
+}
+ 
+interface OrderSummary {
+  order_id: number;
+  price: string;
+  currency: string;
+}
+ 
+async function showOrder(userId: number, orderId: number) {
+  const user: User = await fetch(\`/api/users/\${userId}\`).then(r => r.json());
+  const order: OrderSummary = await fetch(\`/api/orders/\${orderId}\`).then(r => r.json());
+ 
+  const total = parseFloat(order.price) * 1.18;
+  console.log(\`\${user.user_name} owes \${order.currency} \${total.toFixed(2)}\`);
+}`},
+rename: {
+diff: `diff --git a/app/main.py b/app/main.py
+@@ -10,7 +10,7 @@ def get_profile(user_id):
+     user = db.get(user_id)
+     return jsonify({
+         "id": user.id,
+-        "user_name": user.name,
+-        "avatar_url": user.avatar,
++        "fullName": user.name,
++        "avatarUrl": user.avatar,
+     })`,
+ts: `interface User {
+  id: number;
+  user_name: string;
+  avatar_url: string;
+}
+ 
+export async function loadProfile(id: number) {
+  const res = await fetch(\`/api/profile/\${id}\`);
+  const user: User = await res.json();
+  return { title: user.user_name, image: user.avatar_url };
+}`},
+type: {
+diff: `diff --git a/app/schemas.py b/app/schemas.py
+@@ -1,6 +1,6 @@
+ class Product(BaseModel):
+-    id: int
+-    price: str
+-    in_stock: str
++    id: str
++    price: float
++    in_stock: bool
+     title: str`,
+ts: `interface Product {
+  id: number;
+  price: string;
+  in_stock: string;
+  title: string;
+}
+ 
+export async function getProducts() {
+  const items: Product[] = await fetch("/api/products").then(r => r.json());
+  return items.map(p => ({
+    key: p.id,
+    label: p.title,
+    cost: parseFloat(p.price).toFixed(2),
+    available: p.in_stock === "true",
+  }));
+}`},
+nested: {
+diff: `diff --git a/app/schemas.py b/app/schemas.py
+@@ -1,8 +1,11 @@
++class Address(BaseModel):
++    street: str
++    city: str
++    zip_code: str
++
+ class Customer(BaseModel):
+     id: int
+-    street: str
+-    city: str
+-    zip_code: str
++    address: Address
+     phone: str`,
+ts: `interface Customer {
+  id: number;
+  street: string;
+  city: string;
+  zip_code: string;
+  phone: string;
+}
+ 
+export async function shippingLabel(id: number) {
+  const customer: Customer = await fetch(\`/api/customers/\${id}\`).then(r => r.json());
+  return \`\${customer.street}, \${customer.city} - \${customer.zip_code}\`;
+}`}
+};
+ 
+/* ===== Built-in analyzer ===== */
+const norm = s => s.toLowerCase().replace(/_/g, "");
+const tokens = s => s.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split("_").filter(Boolean);
+const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+ 
+function tsType(py) {
+  if (!py) return null;
+  const t = py.trim();
+  let m;
+  if ((m = t.match(/^Optional\[(.+)\]$/))) return `${tsType(m[1])} | null`;
+  if ((m = t.match(/^(.+?)\s*\|\s*None$/))) return `${tsType(m[1])} | null`;
+  if ((m = t.match(/^(?:List|list)\[(.+)\]$/))) return `${tsType(m[1])}[]`;
+  const map = { str: "string", int: "number", float: "number", Decimal: "number", bool: "boolean",
+                datetime: "string", date: "string", UUID: "string", dict: "Record<string, unknown>", Any: "unknown" };
+  return map[t] || t;
+}
+ 
+/* Build the "before" and "after" shape of every class / response dict in the diff */
+function parseDiff(diff) {
+  const before = {}, after = {};
+  let oldClass = "response", newClass = "response";
+  for (const raw of diff.split("\n")) {
+    if (/^(diff |index |\+\+\+|---|@@)/.test(raw)) {
+      if (raw.startsWith("@@")) oldClass = newClass = "response";
+      continue;
+    }
+    const sign = raw[0] === "+" || raw[0] === "-" ? raw[0] : " ";
+    const line = raw.slice(1);
+    const cls = line.match(/^\s*class\s+(\w+)/);
+    if (cls) {
+      if (sign !== "+") oldClass = cls[1];
+      if (sign !== "-") newClass = cls[1];
+      continue;
+    }
+    if (/^\s*(@|def |async def )/.test(line)) { oldClass = newClass = "response"; continue; }
+    /* One-line dicts: return {'a': x, 'b': y} */
+    const pairs = /\{.*\}/.test(line) ? [...line.matchAll(/["'](\w+)["']\s*:\s*([^,{}]+)/g)] : [];
+    if (pairs.length) {
+      for (const [, k, v] of pairs) {
+        const cast = v.match(/^(str|int|float|bool)\(/);
+        const t = cast ? cast[1] : /^["']/.test(v) ? "str" : null;
+        if (sign !== "+") (before[oldClass] ||= {})[k] = t;
+        if (sign !== "-") (after[newClass] ||= {})[k] = t;
+      }
+      continue;
+    }
+    const key = line.match(/^\s*["'](\w+)["']\s*:\s*(.+?),?\s*$/);
+    const attr = line.match(/^\s+(\w+)\s*:\s*([A-Za-z_][\w\[\], |.]*?)\s*(?:=.*)?(?:#.*)?$/);
+    let name, type = null;
+    if (key) {
+      name = key[1];
+      const cast = key[2].match(/^(str|int|float|bool)\(/);
+      if (cast) type = cast[1];
+      else if (/^["']/.test(key[2])) type = "str";
+    } else if (attr) { name = attr[1]; type = attr[2]; }
+    else continue;
+    if (sign !== "+") (before[oldClass] ||= {})[name] = type;
+    if (sign !== "-") (after[newClass] ||= {})[name] = type;
+  }
+  return { before, after };
+}
+ 
+function similarity(a, b, ta, tb) {
+  if (norm(a) === norm(b)) return 10;
+  const A = tokens(a), B = tokens(b);
+  const shared = A.filter(x => B.includes(x)).length;
+  return shared * 3 + (ta && ta === tb ? 1 : 0);
+}
+ 
+function findChanges(diff) {
+  const { before, after } = parseDiff(diff);
+  const changes = [];
+  for (const cls of Object.keys(before)) {
+    const o = before[cls], n = after[cls] || {};
+    const removed = Object.keys(o).filter(k => !(k in n));
+    const added = Object.keys(n).filter(k => !(k in o));
+ 
+    for (const k of Object.keys(o)) {
+      if (!(k in n)) continue;
+      const a = tsType(o[k]), b = tsType(n[k]);
+      if (a && b && a !== b) changes.push({ kind: "type", cls, name: k, from: a, to: b, nested: !!after[n[k]] });
+    }
+    /* Fields that moved into a new nested object */
+    for (const parent of added) {
+      const child = after[n[parent]];
+      if (!child) continue;
+      for (const r of [...removed]) {
+        const inner = Object.keys(child).find(c => norm(c) === norm(r) || norm(parent + c) === norm(r));
+        if (inner) {
+          changes.push({ kind: "move", cls, name: r, parent, inner, parentType: n[parent] });
+          removed.splice(removed.indexOf(r), 1);
+        }
+      }
+    }
+    const movedParents = new Set(changes.filter(c => c.kind === "move" && c.cls === cls).map(c => c.parent));
+    const free = added.filter(k => !movedParents.has(k));
+    for (const r of removed) {
+      let best = null, score = 0;
+      for (const a of free) {
+        const s = similarity(r, a, o[r], n[a]);
+        if (s > score) { best = a; score = s; }
+      }
+      if (!best && removed.length === 1 && free.length === 1) best = free[0];
+      if (best) {
+        free.splice(free.indexOf(best), 1);
+        const from = tsType(o[r]), to = tsType(n[best]);
+        changes.push({ kind: "rename", cls, name: r, newName: best });
+        if (from && to && from !== to) changes.push({ kind: "type", cls, name: best, from, to, nested: !!after[n[best]] });
+      } else changes.push({ kind: "removed", cls, name: r });
+    }
+  }
+  return { changes, after };
+}
+ 
+/* Apply an edit only inside the TypeScript interface that matches the backend class */
+function editInterfaces(code, cls, field, edit) {
+  const re = /((?:export\s+)?(?:interface\s+(\w+)[^{]*|type\s+(\w+)\s*=\s*)\{)([\s\S]*?)(\n\})/g;
+  const clean = s => norm(s).replace(/(response|schema|model|out|dto)$/, "");
+  const names = [...code.matchAll(re)].map(m => m[2] || m[3]);
+  const exact = names.filter(x => clean(x) === clean(cls));
+  const has = new RegExp(`^\\s*(?:readonly\\s+)?${esc(field)}\\??\\s*:`, "m");
+  return code.replace(re, (all, head, a, b, body, tail) => {
+    if (exact.length && !exact.includes(a || b)) return all;
+    return has.test(body) ? head + edit(body) + tail : all;
+  });
+}
+ 
+function fixCode(ts, changes, after) {
+  let code = ts;
+  const notes = [], newTypes = new Set(), addedParents = new Set();
+  const order = { type: 1, move: 2, removed: 3, rename: 4 };
+ 
+  /* Renames run before type edits so type edits can use the new name */
+  const renames = changes.filter(c => c.kind === "rename");
+  for (const c of renames) {
+    const o = esc(c.name), n = c.newName;
+    code = editInterfaces(code, c.cls, c.name, body =>
+      body.replace(new RegExp(`^(\\s*(?:readonly\\s+)?)${o}(\\??\\s*:)`, "m"), `$1${n}$2`));
+    code = code.replace(new RegExp(`(\\??\\.)${o}\\b`, "g"), `$1${n}`)
+               .replace(new RegExp(`\\[(["'])${o}\\1\\]`, "g"), `[$1${n}$1]`)
+               .replace(new RegExp(`((?:const|let)\\s*\\{[^}]*?)\\b${o}\\b(?!\\s*:)([^}]*\\}\\s*=)`, "g"), `$1${n}: ${c.name}$2`);
+  }
+ 
+  for (const c of changes.filter(c => c.kind !== "rename").sort((a, b) => order[a.kind] - order[b.kind])) {
+    const f = esc(c.name);
+    const line = new RegExp(`^(\\s*(?:readonly\\s+)?${f}\\??\\s*:\\s*)[^;\\n]+(;?)`, "m");
+    const access = `[A-Za-z_$][\\w$]*(?:\\??\\.[\\w$]+)*\\??\\.${f}\\b`;
+ 
+    if (c.kind === "type") {
+      code = editInterfaces(code, c.cls, c.name, body => body.replace(line, `$1${c.to}$2`));
+      if (c.nested) newTypes.add(c.to.replace(/(\[\]| \| null)/g, ""));
+      if (c.to === "number")
+        code = code.replace(new RegExp(`\\b(?:parseFloat|parseInt|Number)\\(\\s*(${access})\\s*(?:,\\s*10)?\\)`, "g"), "$1");
+      else if (c.to === "boolean")
+        code = code.replace(new RegExp(`(${access})\\s*===?\\s*["']true["']`, "g"), "$1")
+                   .replace(new RegExp(`(${access})\\s*===?\\s*["']false["']`, "g"), "!$1");
+      else
+        notes.push(`Check every use of "${c.name}": it is now ${c.to}.`);
+    }
+    if (c.kind === "move") {
+      const path = `${c.parent}.${c.inner}`;
+      code = editInterfaces(code, c.cls, c.name, body => {
+        const gone = new RegExp(`\\n[ \\t]*(?:readonly\\s+)?${f}\\??\\s*:[^\\n]*`);
+        const key = c.cls + "." + c.parent;
+        if (!addedParents.has(key)) {
+          addedParents.add(key);
+          return body.replace(gone, `\n  ${c.parent}: ${c.parentType};`);
+        }
+        return body.replace(gone, "");
+      });
+      newTypes.add(c.parentType);
+      code = code.replace(new RegExp(`(\\??\\.)${f}\\b`, "g"), `$1${path}`);
+    }
+    if (c.kind === "removed") {
+      code = editInterfaces(code, c.cls, c.name, body =>
+        body.replace(new RegExp(`\\n[ \\t]*(?:readonly\\s+)?${f}\\??\\s*:[^\\n]*`), ""));
+      if (new RegExp(`\\.${f}\\b`).test(code))
+        notes.push(`"${c.name}" no longer exists. Remove or replace its remaining usages.`);
+    }
+  }
+ 
+  const decls = [...newTypes]
+    .filter(t => after[t] && !new RegExp(`(interface|type)\\s+${esc(t)}\\b`).test(code))
+    .map(t => `interface ${t} {\n` +
+      Object.entries(after[t]).map(([k, v]) => `  ${k}: ${tsType(v) || "unknown"};`).join("\n") + `\n}`);
+  if (decls.length) code = decls.join("\n\n") + "\n\n" + code;
+  if (notes.length) code = notes.map(n => "// TODO: " + n).join("\n") + "\n" + code;
+  return code;
+}
+ 
+function analyzeLocally(diff, ts) {
+  const { changes, after } = findChanges(diff);
+  if (!changes.length)
+    return { breaking: false, fixed: ts,
+      text: "NO BREAKING CHANGE DETECTED:\n- The built-in analyzer found no renamed, removed, retyped or moved fields.\n  It reads Pydantic fields and returned dict keys only." };
+  const bullets = changes.map(c => {
+    const p = c.cls === "response" ? c.name : `${c.cls}.${c.name}`;
+    if (c.kind === "rename") return `- Renamed key: \`${p}\` → \`${c.newName}\``;
+    if (c.kind === "type") return `- ${c.nested ? "Nested object change" : "Type mismatch"}: \`${p}\` changed from \`${c.from}\` to \`${c.to}\``;
+    if (c.kind === "move") return `- Nested object change: \`${p}\` moved to \`${c.parent}.${c.inner}\``;
+    return `- Removed field: \`${p}\``;
+  });
+  const fixed = fixCode(ts, changes, after);
+  return { breaking: true, fixed,
+    text: `BREAKING CHANGE DETECTED:\n${bullets.join("\n")}\n\nFIXED FRONTEND CODE:\n${fixed}` };
+}
+ 
+/* ===== Remote inference ===== */
+/* Same instruction / input layout as the training dataset */
+const buildPrompt = (diff, ts) =>
+`Analyze the backend API change and update the frontend TypeScript interface and fetch logic to prevent breaking changes.
+ 
+BACKEND DIFF:
+${diff}
+ 
+FRONTEND CODE:
+${ts}`;
+ 
+async function request(url, options) {
+  const res = await fetch(url, options);
+  if (!res.ok) { const e = new Error(`HTTP ${res.status}`); e.status = res.status; throw e; }
+  return res;
+}
+const post = (url, body, signal) => request(url, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+ 
+function pickText(j) {
+  if (typeof j === "string") return j;
+  const v = j?.choices?.[0]?.message?.content ?? j?.data?.[0] ?? j?.output ?? j?.result ?? j?.response ?? j?.generated_text ?? j?.[0];
+  return v === undefined ? JSON.stringify(j, null, 2) : pickText(v);
+}
+ 
+async function analyzeRemotely(raw, mode, diff, ts, signal) {
+  const url = new URL(raw.includes("://") ? raw : "https://" + raw);
+  const path = url.pathname.replace(/\/+$/, "");
+  if (mode === "auto") {
+    if (path.includes("/v1")) mode = "openai";
+    else if (/gradio\.live$|hf\.space$/.test(url.hostname) || /\/(api\/predict|gradio_api)/.test(path)) mode = "gradio2";
+    else mode = "json";
+  }
+  const prompt = buildPrompt(diff, ts);
+ 
+  if (mode === "openai") {
+    const base = url.origin + path.replace(/\/chat\/completions$/, "").replace(/\/v1$/, "");
+    const res = await post(base + "/v1/chat/completions", {
+      model: "Ansh2203/api-contract-guardian-model", temperature: 0.1, max_tokens: 1024,
+      messages: [{ role: "user", content: prompt }] }, signal);
+    return pickText(await res.json());
+  }
+  if (mode === "json")
+    return pickText(await (await post(url.href, { backend_diff: diff, frontend_code: ts, prompt }, signal)).json());
+ 
+  const data = mode === "gradio1" ? [prompt] : [diff, ts];
+  /* Older Gradio: POST /api/predict */
+  if (/\/(api|run)\/\w+$/.test(path)) {
+    try { return pickText(await (await post(url.origin + path, { data }, signal)).json()); }
+    catch (e) { if (e.status !== 404 && e.status !== 405) throw e; }
+  }
+  /* Gradio 4+: start a job, then read its event stream */
+  const named = path.match(/\/(?:api|run|call)\/(\w+)$/);
+  const prefix = path.replace(/\/(gradio_api\/call|api|run)\/\w+$/, "");
+  const call = `${url.origin}${prefix}/gradio_api/call/${named ? named[1] : "predict"}`;
+  const { event_id } = await (await post(call, { data }, signal)).json();
+  const stream = await (await request(`${call}/${event_id}`, { signal })).text();
+  if (/event:\s*error/.test(stream)) throw new Error("Gradio reported an error. Check the input count and server logs.");
+  const done = stream.match(/event:\s*complete\s*\ndata:\s*(.+)/);
+  if (!done) throw new Error("No result returned by Gradio");
+  return pickText(JSON.parse(done[1]));
+}
+ 
+function extractCode(text) {
+  const part = text.split(/FIXED FRONTEND CODE:?\**/i)[1];
+  const src = part ?? text;
+  const fence = src.match(/```(?:\w+)?\n([\s\S]*?)```/);
+  if (fence) return fence[1].trim();
+  return part ? part.trim() : "";
+}
+ 
+/* ===== UI ===== */
+const $ = id => document.getElementById(id);
+let fixedCode = "";
+ 
+function setStatus(label, color) {
+  $("status").textContent = label;
+  $("status").style.color = color || "var(--text)";
+}
+function render(text) {
+  $("output").replaceChildren(...text.split("\n").map((line, i) => {
+    const el = document.createElement("div");
+    el.textContent = line || " ";
+    el.style.animationDelay = Math.min(i * 25, 700) + "ms";
+    el.style.whiteSpace = "pre-wrap";
+    if (/^(BREAKING|⚠)/.test(line)) el.style.cssText += "color:var(--danger);font-weight:700";
+    if (/^(FIXED|NO BREAKING)/.test(line)) el.style.cssText += "color:var(--ok);font-weight:700";
+    return el;
+  }));
+}
+function reset() { fixedCode = ""; $("output").textContent = 'Press "Analyze Contract" to begin.'; setStatus("Ready"); }
+ 
+async function run() {
+  const diff = $("diff").value, ts = $("ts").value, endpoint = $("endpoint").value.trim();
+  if (!diff.trim() || !ts.trim()) { render("⚠ Paste both a backend diff and frontend code."); return; }
+  $("run").disabled = true;
+  fixedCode = "";
+  let warning = "";
+  if (endpoint) {
+    setStatus("Calling model…", "var(--accent)");
+    render("Waiting for the remote model…");
+    $("output").parentElement.classList.add("loading");
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 120000);
+    try {
+      const text = await analyzeRemotely(endpoint, $("mode").value, diff, ts, ctrl.signal);
+      fixedCode = extractCode(text);
+      render(text);
+      setStatus("Remote model result", "var(--accent2)");
+      return;
+    } catch (e) {
+      warning = `⚠ Remote call failed (${e.name === "AbortError" ? "timed out" : e.message}). Showing the built-in analyzer result.\n\n`;
+    } finally { clearTimeout(timer); $("run").disabled = false; $("output").parentElement.classList.remove("loading"); }
+  }
+  const result = analyzeLocally(diff, ts);
+  fixedCode = result.fixed;
+  render(warning + result.text);
+  setStatus(result.breaking ? "Breaking · built-in" : "Safe · built-in", result.breaking ? "var(--danger)" : "var(--ok)");
+  $("run").disabled = false;
+}
+ 
+function loadPreset(key) {
+  $("diff").value = PRESETS[key].diff;
+  $("ts").value = PRESETS[key].ts;
+  document.querySelectorAll("[data-preset]").forEach(b => b.setAttribute("aria-pressed", b.dataset.preset === key));
+  reset();
+}
+ 
+async function copyFixed() {
+  if (!fixedCode) { setStatus("Run an analysis first"); return; }
+  try { await navigator.clipboard.writeText(fixedCode); }
+  catch {
+    const t = document.createElement("textarea");
+    t.value = fixedCode; document.body.appendChild(t); t.select();
+    const ok = document.execCommand("copy"); t.remove();
+    if (!ok) { setStatus("Copy blocked: select the text manually"); return; }
+  }
+  $("copy").textContent = "Copied!";
+  setTimeout(() => $("copy").textContent = "Copy Fixed Code", 1500);
+}
+ 
+document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => { loadPreset(b.dataset.preset); run(); });
+$("run").onclick = run;
+$("copy").onclick = copyFixed;
+$("diff").oninput = $("ts").oninput = reset;
+loadPreset("demo");
+run();
+</script>
+</body>
 </html>
+ 
