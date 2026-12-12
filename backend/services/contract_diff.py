@@ -475,6 +475,169 @@ def _compare_responses(path, method, old_operation, new_operation, changes):
                     "The response schema was removed.",
                 )
 
+
+def _effective_security(spec, operation):
+    """Get operation security, or inherit the document-level security."""
+    if "security" in operation:
+        return operation.get("security") or []
+
+    return spec.get("security") or []
+
+
+def _normalize_security(security):
+    """Normalize security requirements so ordering does not matter."""
+    normalized = set()
+
+    for requirement in security:
+        if not isinstance(requirement, dict):
+            continue
+
+        entry = tuple(sorted(
+            (
+                name,
+                tuple(sorted(str(scope) for scope in (scopes or []))),
+            )
+            for name, scopes in requirement.items()
+        ))
+
+        normalized.add(entry)
+
+    return normalized
+
+
+def _compare_operation_security(
+    path,
+    method,
+    old_spec,
+    new_spec,
+    old_operation,
+    new_operation,
+    changes,
+    security_changes,
+):
+    """Compare authentication requirements for an API operation."""
+
+    old_security = _normalize_security(
+        _effective_security(old_spec, old_operation)
+    )
+    new_security = _normalize_security(
+        _effective_security(new_spec, new_operation)
+    )
+
+    location = f"{method.upper()} {path}"
+
+    if not old_security and new_security:
+        _add_change(
+            changes,
+            "security_requirement_added",
+            location,
+            "Authentication is now required for this operation.",
+        )
+
+    elif old_security and not new_security:
+        security_changes.append({
+            "type": "security_requirement_removed",
+            "location": location,
+            "message": "Authentication is no longer required.",
+        })
+
+    elif old_security != new_security:
+        removed_requirements = old_security - new_security
+        added_requirements = new_security - old_security
+
+        if removed_requirements:
+            _add_change(
+                changes,
+                "security_requirement_changed",
+                location,
+                "An existing authentication requirement was changed or removed.",
+            )
+
+        elif added_requirements:
+            security_changes.append({
+                "type": "security_requirement_relaxed",
+                "location": location,
+                "message": "An additional authentication alternative was added.",
+            })
+
+
+def _collect_used_security_schemes(spec):
+    """Collect security scheme names used by document and operations."""
+
+    names = set()
+
+    for requirement in spec.get("security", []) or []:
+        if isinstance(requirement, dict):
+            names.update(requirement.keys())
+
+    for path_item in spec.get("paths", {}).values():
+        if not isinstance(path_item, dict):
+            continue
+
+        for method in HTTP_METHODS:
+            operation = path_item.get(method)
+
+            if not isinstance(operation, dict):
+                continue
+
+            for requirement in _effective_security(spec, operation):
+                if isinstance(requirement, dict):
+                    names.update(requirement.keys())
+
+    return names
+
+
+def _security_scheme_contract(scheme):
+    """Keep only fields that affect authentication behaviour."""
+
+    if not isinstance(scheme, dict):
+        return None
+
+    relevant_fields = (
+        "type",
+        "scheme",
+        "in",
+        "name",
+        "openIdConnectUrl",
+        "flows",
+    )
+
+    return {
+        key: scheme[key]
+        for key in relevant_fields
+        if key in scheme
+    }
+
+
+def _compare_security_schemes(old_spec, new_spec, changes):
+    """Detect changes to authentication schemes that are actually used."""
+
+    old_used = _collect_used_security_schemes(old_spec)
+    new_used = _collect_used_security_schemes(new_spec)
+
+    old_schemes = old_spec.get("components", {}).get(
+        "securitySchemes", {}
+    )
+    new_schemes = new_spec.get("components", {}).get(
+        "securitySchemes", {}
+    )
+
+    for name in sorted(old_used & new_used):
+        old_contract = _security_scheme_contract(
+            old_schemes.get(name)
+        )
+        new_contract = _security_scheme_contract(
+            new_schemes.get(name)
+        )
+
+        if old_contract != new_contract:
+            _add_change(
+                changes,
+                "security_scheme_changed",
+                f"Security scheme: {name}",
+                f"Authentication scheme '{name}' was changed.",
+            )
+
 def compare_openapi_specs(old_spec: dict, new_spec: dict) -> dict:
     """
     Compare two already-validated OpenAPI specifications.
@@ -486,6 +649,7 @@ def compare_openapi_specs(old_spec: dict, new_spec: dict) -> dict:
     new_spec = _resolve_local_refs(new_spec, new_spec)
 
     changes = []
+    security_changes = []
 
     old_paths = old_spec.get("paths", {})
     new_paths = new_spec.get("paths", {})
@@ -543,6 +707,19 @@ def compare_openapi_specs(old_spec: dict, new_spec: dict) -> dict:
                 changes,
             )
 
+            _compare_operation_security(
+                path,
+                method,
+                old_spec,
+                new_spec,
+                old_path_item[method],
+                new_path_item[method],
+                changes,
+                security_changes,
+            )
+
+    _compare_security_schemes(old_spec, new_spec, changes)
+
     # Compare reusable component schemas.
     old_schemas = (
         old_spec.get("components", {}).get("schemas", {})
@@ -571,6 +748,7 @@ def compare_openapi_specs(old_spec: dict, new_spec: dict) -> dict:
     return {
         "breaking": len(changes) > 0,
         "breaking_changes": changes,
+        "security_changes": security_changes,
         "summary": {
             "total_breaking_changes": len(changes),
         },
