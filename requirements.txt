@@ -1,3 +1,18 @@
+# Existing project dependencies
 gradio
 llama-cpp-python
 huggingface_hub
+
+# FastAPI backend
+fastapi
+uvicorn[standard]
+python-multipart
+
+# Validation and parsing
+pydantic
+pyyaml
+openapi-spec-validator
+
+# Testing
+pytest
+httpx
