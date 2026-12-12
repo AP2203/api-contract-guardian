@@ -375,6 +375,36 @@ def _compare_response_schema(old_schema, new_schema, changes, location):
             f"Response type changed from '{old_type}' to '{new_type}'.",
         )
 
+    # Adding a new possible response enum value can break clients.
+    old_enum = old_schema.get("enum")
+    new_enum = new_schema.get("enum")
+
+    if old_enum is not None and new_enum is not None:
+        added_values = [
+            value for value in new_enum
+            if value not in old_enum
+        ]
+
+        if added_values:
+            _add_change(
+                changes,
+                "response_enum_value_added",
+                location,
+                f"New response enum values were added: {added_values}.",
+            )
+
+    # A response field becoming nullable can break existing clients.
+    old_nullable = old_schema.get("nullable", False)
+    new_nullable = new_schema.get("nullable", False)
+
+    if not old_nullable and new_nullable:
+        _add_change(
+            changes,
+            "response_became_nullable",
+            location,
+            "The response field can now contain null values.",
+        )
+
     old_properties = old_schema.get("properties", {})
     new_properties = new_schema.get("properties", {})
 
