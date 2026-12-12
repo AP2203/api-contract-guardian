@@ -287,6 +287,121 @@ def _compare_request_body(
                 "The request body schema was removed.",
             )
 
+
+def _compare_response_schema(old_schema, new_schema, changes, location):
+    """Compare inline response schemas recursively."""
+
+    old_type = old_schema.get("type")
+    new_type = new_schema.get("type")
+
+    if old_type and new_type and old_type != new_type:
+        _add_change(
+            changes,
+            "response_type_changed",
+            location,
+            f"Response type changed from '{old_type}' to '{new_type}'.",
+        )
+
+    old_properties = old_schema.get("properties", {})
+    new_properties = new_schema.get("properties", {})
+
+    for property_name, old_property in old_properties.items():
+        property_location = f"{location}.{property_name}"
+
+        if property_name not in new_properties:
+            _add_change(
+                changes,
+                "response_field_removed",
+                property_location,
+                f"Response field '{property_name}' was removed.",
+            )
+            continue
+
+        _compare_response_schema(
+            old_property,
+            new_properties[property_name],
+            changes,
+            property_location,
+        )
+
+    old_required = set(old_schema.get("required", []))
+    new_required = set(new_schema.get("required", []))
+
+    for property_name in old_required - new_required:
+        if property_name in new_properties:
+            _add_change(
+                changes,
+                "response_field_became_optional",
+                f"{location}.{property_name}",
+                f"Response field '{property_name}' is no longer guaranteed.",
+            )
+
+    old_items = old_schema.get("items")
+    new_items = new_schema.get("items")
+
+    if isinstance(old_items, dict) and isinstance(new_items, dict):
+        _compare_response_schema(
+            old_items,
+            new_items,
+            changes,
+            f"{location}[]",
+        )
+
+
+def _compare_responses(path, method, old_operation, new_operation, changes):
+    """Compare response status codes, media types, and inline schemas."""
+
+    old_responses = old_operation.get("responses", {})
+    new_responses = new_operation.get("responses", {})
+
+    for status, old_response in old_responses.items():
+        location = f"{method.upper()} {path} response {status}"
+
+        if status not in new_responses:
+            _add_change(
+                changes,
+                "response_status_removed",
+                location,
+                f"Response status '{status}' was removed.",
+            )
+            continue
+
+        new_response = new_responses[status]
+
+        old_content = old_response.get("content", {})
+        new_content = new_response.get("content", {})
+
+        for media_type, old_media in old_content.items():
+            media_location = f"{location} ({media_type})"
+
+            if media_type not in new_content:
+                _add_change(
+                    changes,
+                    "response_media_type_removed",
+                    media_location,
+                    f"Response media type '{media_type}' was removed.",
+                )
+                continue
+
+            old_schema = old_media.get("schema")
+            new_schema = new_content[media_type].get("schema")
+
+            if isinstance(old_schema, dict) and isinstance(new_schema, dict):
+                _compare_response_schema(
+                    old_schema,
+                    new_schema,
+                    changes,
+                    media_location,
+                )
+
+            elif isinstance(old_schema, dict) and new_schema is None:
+                _add_change(
+                    changes,
+                    "response_schema_removed",
+                    media_location,
+                    "The response schema was removed.",
+                )
+
 def compare_openapi_specs(old_spec: dict, new_spec: dict) -> dict:
     """
     Compare two already-validated OpenAPI specifications.
@@ -337,6 +452,14 @@ def compare_openapi_specs(old_spec: dict, new_spec: dict) -> dict:
             )
 
             _compare_request_body(
+                path,
+                method,
+                old_path_item[method],
+                new_path_item[method],
+                changes,
+            )
+
+            _compare_responses(
                 path,
                 method,
                 old_path_item[method],
