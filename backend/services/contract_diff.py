@@ -1,8 +1,81 @@
+from urllib.parse import unquote
+
 HTTP_METHODS = {
     "get", "post", "put", "patch",
     "delete", "options", "head", "trace",
 }
 
+
+
+def _resolve_local_refs(spec, value, ref_stack=frozenset()):
+    """
+    Resolve internal OpenAPI JSON Pointer references.
+
+    External references are deliberately left unresolved.
+    Circular references are preserved instead of recursing forever.
+    """
+
+    if isinstance(value, list):
+        return [
+            _resolve_local_refs(spec, item, ref_stack)
+            for item in value
+        ]
+
+    if not isinstance(value, dict):
+        return value
+
+    reference = value.get("$ref")
+
+    if isinstance(reference, str) and (
+        reference == "#" or reference.startswith("#/")
+    ):
+        if reference in ref_stack:
+            return {"$ref": reference}
+
+        target = spec
+
+        try:
+            if reference != "#":
+                pointer = reference[2:]
+
+                for raw_token in pointer.split("/"):
+                    token = unquote(raw_token)
+                    token = token.replace("~1", "/").replace("~0", "~")
+
+                    if isinstance(target, list):
+                        target = target[int(token)]
+                    else:
+                        target = target[token]
+
+        except (KeyError, IndexError, TypeError, ValueError):
+            # Keep unresolved references unchanged.
+            return {
+                key: _resolve_local_refs(spec, item, ref_stack)
+                for key, item in value.items()
+            }
+
+        resolved = _resolve_local_refs(
+            spec,
+            target,
+            ref_stack | {reference},
+        )
+
+        # Preserve any sibling properties alongside the reference.
+        siblings = {
+            key: _resolve_local_refs(spec, item, ref_stack)
+            for key, item in value.items()
+            if key != "$ref"
+        }
+
+        if siblings and isinstance(resolved, dict):
+            return {**resolved, **siblings}
+
+        return resolved
+
+    return {
+        key: _resolve_local_refs(spec, item, ref_stack)
+        for key, item in value.items()
+    }
 
 def _add_change(changes, change_type, location, message):
     changes.append({
@@ -408,6 +481,9 @@ def compare_openapi_specs(old_spec: dict, new_spec: dict) -> dict:
 
     Returns deterministic breaking-change findings.
     """
+
+    old_spec = _resolve_local_refs(old_spec, old_spec)
+    new_spec = _resolve_local_refs(new_spec, new_spec)
 
     changes = []
 
