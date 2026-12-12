@@ -203,7 +203,89 @@ def _compare_schema(name, old_schema, new_schema,
             changes,
             f"{location}[]",
         )
+def _compare_request_body(
+    path,
+    method,
+    old_operation,
+    new_operation,
+    changes,
+):
+    old_body = old_operation.get("requestBody")
+    new_body = new_operation.get("requestBody")
 
+    location = f"{method.upper()} {path} request body"
+
+    # Request body added
+    if old_body is None and new_body is not None:
+        if new_body.get("required", False):
+            _add_change(
+                changes,
+                "required_request_body_added",
+                location,
+                "A new required request body was added.",
+            )
+        return
+
+    # Request body removed
+    if old_body is not None and new_body is None:
+        _add_change(
+            changes,
+            "request_body_removed",
+            location,
+            "The request body was removed.",
+        )
+        return
+
+    if old_body is None or new_body is None:
+        return
+
+    # Optional request body became required
+    if (
+        not old_body.get("required", False)
+        and new_body.get("required", False)
+    ):
+        _add_change(
+            changes,
+            "request_body_became_required",
+            location,
+            "The existing request body is now required.",
+        )
+
+    old_content = old_body.get("content", {})
+    new_content = new_body.get("content", {})
+
+    # Compare request body media types and schemas
+    for media_type, old_media in old_content.items():
+        media_location = f"{location} ({media_type})"
+
+        if media_type not in new_content:
+            _add_change(
+                changes,
+                "request_body_media_type_removed",
+                media_location,
+                f"Request body media type '{media_type}' was removed.",
+            )
+            continue
+
+        old_schema = old_media.get("schema")
+        new_schema = new_content[media_type].get("schema")
+
+        if isinstance(old_schema, dict) and isinstance(new_schema, dict):
+            _compare_schema(
+                "RequestBody",
+                old_schema,
+                new_schema,
+                changes,
+                media_location,
+            )
+
+        elif isinstance(old_schema, dict) and new_schema is None:
+            _add_change(
+                changes,
+                "request_body_schema_removed",
+                media_location,
+                "The request body schema was removed.",
+            )
 
 def compare_openapi_specs(old_spec: dict, new_spec: dict) -> dict:
     """
@@ -249,6 +331,14 @@ def compare_openapi_specs(old_spec: dict, new_spec: dict) -> dict:
                 method,
                 old_path_item,
                 new_path_item,
+                old_path_item[method],
+                new_path_item[method],
+                changes,
+            )
+
+            _compare_request_body(
+                path,
+                method,
                 old_path_item[method],
                 new_path_item[method],
                 changes,
