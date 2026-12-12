@@ -364,18 +364,40 @@ def _compare_request_body(
 def _compare_response_schema(old_schema, new_schema, changes, location):
     """Compare inline response schemas recursively."""
 
-    old_type = old_schema.get("type")
-    new_type = new_schema.get("type")
+    def get_types_and_nullable(schema):
+        raw_type = schema.get("type")
 
-    if old_type and new_type and old_type != new_type:
+        if isinstance(raw_type, str):
+            types = {raw_type}
+        elif isinstance(raw_type, list):
+            types = {
+                item for item in raw_type
+                if isinstance(item, str)
+            }
+        else:
+            types = set()
+
+        nullable = (
+            schema.get("nullable", False) is True
+            or "null" in types
+        )
+
+        return types - {"null"}, nullable
+
+    old_types, old_nullable = get_types_and_nullable(old_schema)
+    new_types, new_nullable = get_types_and_nullable(new_schema)
+
+    # Compare actual data types, ignoring the null type.
+    if old_types and new_types and old_types != new_types:
         _add_change(
             changes,
             "response_type_changed",
             location,
-            f"Response type changed from '{old_type}' to '{new_type}'.",
+            f"Response type changed from {sorted(old_types)} "
+            f"to {sorted(new_types)}.",
         )
 
-    # Adding a new possible response enum value can break clients.
+    # Detect newly added response enum values.
     old_enum = old_schema.get("enum")
     new_enum = new_schema.get("enum")
 
@@ -393,10 +415,7 @@ def _compare_response_schema(old_schema, new_schema, changes, location):
                 f"New response enum values were added: {added_values}.",
             )
 
-    # A response field becoming nullable can break existing clients.
-    old_nullable = old_schema.get("nullable", False)
-    new_nullable = new_schema.get("nullable", False)
-
+    # A non-null response becoming nullable is breaking.
     if not old_nullable and new_nullable:
         _add_change(
             changes,
