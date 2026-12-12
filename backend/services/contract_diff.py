@@ -12,7 +12,111 @@ def _add_change(changes, change_type, location, message):
     })
 
 
-def _compare_schema(name, old_schema, new_schema, changes, location=None):
+def _get_parameters(path_item, operation):
+    """
+    Collect path-level and operation-level parameters.
+
+    Operation-level parameters override path-level parameters
+    having the same name and location.
+    """
+    parameters = {}
+
+    for parameter in path_item.get("parameters", []):
+        if "name" in parameter and "in" in parameter:
+            key = (parameter["name"], parameter["in"])
+            parameters[key] = parameter
+
+    for parameter in operation.get("parameters", []):
+        if "name" in parameter and "in" in parameter:
+            key = (parameter["name"], parameter["in"])
+            parameters[key] = parameter
+
+    return parameters
+
+
+def _compare_parameters(path, method, old_path_item,
+                        new_path_item, old_operation,
+                        new_operation, changes):
+
+    old_parameters = _get_parameters(old_path_item, old_operation)
+    new_parameters = _get_parameters(new_path_item, new_operation)
+
+    for key, old_parameter in old_parameters.items():
+        name, location_type = key
+
+        location = (
+            f"{method.upper()} {path} "
+            f"{location_type} parameter '{name}'"
+        )
+
+        if key not in new_parameters:
+            _add_change(
+                changes,
+                "parameter_removed",
+                location,
+                f"Parameter '{name}' was removed.",
+            )
+            continue
+
+        new_parameter = new_parameters[key]
+
+        old_required = old_parameter.get(
+            "required",
+            location_type == "path",
+        )
+        new_required = new_parameter.get(
+            "required",
+            location_type == "path",
+        )
+
+        if not old_required and new_required:
+            _add_change(
+                changes,
+                "parameter_became_required",
+                location,
+                f"Parameter '{name}' is now required.",
+            )
+
+        old_type = old_parameter.get("schema", {}).get("type")
+        new_type = new_parameter.get("schema", {}).get("type")
+
+        if old_type and new_type and old_type != new_type:
+            _add_change(
+                changes,
+                "parameter_type_changed",
+                location,
+                f"Parameter type changed from '{old_type}' "
+                f"to '{new_type}'.",
+            )
+
+    for key, new_parameter in new_parameters.items():
+        if key in old_parameters:
+            continue
+
+        name, location_type = key
+
+        is_required = new_parameter.get(
+            "required",
+            location_type == "path",
+        )
+
+        if is_required:
+            location = (
+                f"{method.upper()} {path} "
+                f"{location_type} parameter '{name}'"
+            )
+
+            _add_change(
+                changes,
+                "required_parameter_added",
+                location,
+                f"New required parameter '{name}' was added.",
+            )
+
+
+def _compare_schema(name, old_schema, new_schema,
+                    changes, location=None):
+
     location = location or f"Schema: {name}"
 
     old_type = old_schema.get("type")
@@ -77,7 +181,10 @@ def _compare_schema(name, old_schema, new_schema, changes, location=None):
                 f"Enum values were removed: {removed_values}.",
             )
 
-    if old_schema.get("nullable") is True and new_schema.get("nullable") is False:
+    if (
+        old_schema.get("nullable") is True
+        and new_schema.get("nullable") is False
+    ):
         _add_change(
             changes,
             "nullable_removed",
@@ -132,8 +239,20 @@ def compare_openapi_specs(old_spec: dict, new_spec: dict) -> dict:
                     changes,
                     "method_removed",
                     f"{method.upper()} {path}",
-                    f"The {method.upper()} method was removed from '{path}'.",
+                    f"The {method.upper()} method was removed "
+                    f"from '{path}'.",
                 )
+                continue
+
+            _compare_parameters(
+                path,
+                method,
+                old_path_item,
+                new_path_item,
+                old_path_item[method],
+                new_path_item[method],
+                changes,
+            )
 
     # Compare reusable component schemas.
     old_schemas = (
