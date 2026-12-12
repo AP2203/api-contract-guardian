@@ -1,3 +1,4 @@
+import json
 from urllib.parse import unquote
 
 HTTP_METHODS = {
@@ -361,8 +362,164 @@ def _compare_request_body(
             )
 
 
+
+def _schema_signature(schema):
+    """Create a stable signature for comparing schema branches."""
+    return json.dumps(
+        schema,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+
+
+def _response_branch_similarity(old_branch, new_branch):
+    """Estimate whether two allOf branches describe the same structure."""
+    if not isinstance(old_branch, dict) or not isinstance(new_branch, dict):
+        return 0
+
+    score = 0
+
+    if old_branch.get("type") == new_branch.get("type"):
+        if old_branch.get("type") is not None:
+            score += 10
+
+    old_properties = set(old_branch.get("properties", {}))
+    new_properties = set(new_branch.get("properties", {}))
+
+    score += len(old_properties & new_properties) * 4
+
+    for key in ("properties", "items", "required"):
+        if key in old_branch and key in new_branch:
+            score += 2
+
+    return score
+
+
+def _compare_response_composition(old_schema, new_schema, changes, location):
+    """Compare allOf, oneOf and anyOf response schema branches."""
+
+    # allOf: every branch contributes to the resulting schema.
+    old_branches = old_schema.get("allOf", []) or []
+    new_branches = new_schema.get("allOf", []) or []
+
+    remaining_new = list(enumerate(new_branches))
+    unmatched_old = []
+
+    # Match identical branches first, regardless of their order.
+    for old_index, old_branch in enumerate(old_branches):
+        signature = _schema_signature(old_branch)
+
+        match_position = next(
+            (
+                position
+                for position, (_, candidate) in enumerate(remaining_new)
+                if _schema_signature(candidate) == signature
+            ),
+            None,
+        )
+
+        if match_position is not None:
+            remaining_new.pop(match_position)
+        else:
+            unmatched_old.append((old_index, old_branch))
+
+    # Compare structurally similar branches recursively.
+    for old_index, old_branch in unmatched_old:
+        if remaining_new:
+            best_position = max(
+                range(len(remaining_new)),
+                key=lambda position: _response_branch_similarity(
+                    old_branch,
+                    remaining_new[position][1],
+                ),
+            )
+
+            score = _response_branch_similarity(
+                old_branch,
+                remaining_new[best_position][1],
+            )
+        else:
+            score = 0
+
+        branch_location = f"{location}.allOf[{old_index}]"
+
+        if remaining_new and score > 0:
+            _, new_branch = remaining_new.pop(best_position)
+
+            if isinstance(old_branch, dict) and isinstance(new_branch, dict):
+                _compare_response_schema(
+                    old_branch,
+                    new_branch,
+                    changes,
+                    branch_location,
+                )
+        else:
+            _add_change(
+                changes,
+                "response_allof_branch_removed",
+                branch_location,
+                "An allOf response schema branch was removed or replaced.",
+            )
+
+    for new_index, _ in remaining_new:
+        _add_change(
+            changes,
+            "response_allof_branch_added",
+            f"{location}.allOf[{new_index}]",
+            "A new allOf response schema constraint was added.",
+        )
+
+    # oneOf and anyOf: compare variants without depending on order.
+    for keyword in ("oneOf", "anyOf"):
+        old_variants = old_schema.get(keyword, []) or []
+        new_variants = new_schema.get(keyword, []) or []
+
+        unmatched_new_variants = list(new_variants)
+        unmatched_old_variants = []
+
+        for old_variant in old_variants:
+            signature = _schema_signature(old_variant)
+
+            match_position = next(
+                (
+                    position
+                    for position, candidate in enumerate(unmatched_new_variants)
+                    if _schema_signature(candidate) == signature
+                ),
+                None,
+            )
+
+            if match_position is None:
+                unmatched_old_variants.append(old_variant)
+            else:
+                unmatched_new_variants.pop(match_position)
+
+        for variant in unmatched_new_variants:
+            _add_change(
+                changes,
+                "response_union_variant_added",
+                f"{location}.{keyword}",
+                f"A new {keyword} response variant was added: {variant}.",
+            )
+
+        for variant in unmatched_old_variants:
+            _add_change(
+                changes,
+                "response_union_variant_removed",
+                f"{location}.{keyword}",
+                f"A {keyword} response variant was removed: {variant}.",
+            )
+
 def _compare_response_schema(old_schema, new_schema, changes, location):
     """Compare inline response schemas recursively."""
+
+    _compare_response_composition(
+        old_schema,
+        new_schema,
+        changes,
+        location,
+    )
 
     def get_types_and_nullable(schema):
         raw_type = schema.get("type")
