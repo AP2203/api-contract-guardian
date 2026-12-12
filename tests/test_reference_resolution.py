@@ -122,3 +122,192 @@ def test_referenced_parameter_type_change_is_detected():
     result = compare_openapi_specs(old_spec, new_spec)
 
     assert result["breaking"] is True
+
+
+def test_nested_references_detect_deep_schema_change():
+    old_spec = {
+        "openapi": "3.0.3",
+        "info": {"title": "Test API", "version": "1.0"},
+        "paths": {
+            "/students": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "description": "Success",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "$ref": "#/components/schemas/Student"
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        },
+        "components": {
+            "schemas": {
+                "Student": {
+                    "$ref": "#/components/schemas/StudentDetails"
+                },
+                "StudentDetails": {
+                    "type": "object",
+                    "properties": {
+                        "profile": {
+                            "$ref": "#/components/schemas/Profile"
+                        }
+                    },
+                },
+                "Profile": {
+                    "type": "object",
+                    "properties": {
+                        "email": {"type": "string"}
+                    },
+                },
+            }
+        },
+    }
+
+    new_spec = deepcopy(old_spec)
+    del new_spec["components"]["schemas"]["Profile"]["properties"]["email"]
+
+    result = compare_openapi_specs(old_spec, new_spec)
+
+    assert result["breaking"] is True
+
+
+def test_circular_references_do_not_cause_infinite_recursion():
+    spec = {
+        "openapi": "3.0.3",
+        "info": {"title": "Test API", "version": "1.0"},
+        "paths": {
+            "/students": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "description": "Success",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "$ref": "#/components/schemas/Student"
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        },
+        "components": {
+            "schemas": {
+                "Student": {
+                    "type": "object",
+                    "properties": {
+                        "friend": {
+                            "$ref": "#/components/schemas/Friend"
+                        }
+                    },
+                },
+                "Friend": {
+                    "type": "object",
+                    "properties": {
+                        "student": {
+                            "$ref": "#/components/schemas/Student"
+                        }
+                    },
+                },
+            }
+        },
+    }
+
+    result = compare_openapi_specs(deepcopy(spec), deepcopy(spec))
+
+    assert result["breaking"] is False
+
+
+def test_missing_local_reference_does_not_crash_comparison():
+    spec = {
+        "openapi": "3.0.3",
+        "info": {"title": "Test API", "version": "1.0"},
+        "paths": {
+            "/students": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "description": "Success",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "$ref": "#/components/schemas/Missing"
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        },
+        "components": {"schemas": {}},
+    }
+
+    result = compare_openapi_specs(deepcopy(spec), deepcopy(spec))
+
+    assert isinstance(result, dict)
+    assert result["breaking"] is False
+
+ 
+def test_circular_reference_detects_nested_schema_change():
+    spec = {
+        "openapi": "3.0.3",
+        "info": {"title": "Test API", "version": "1.0"},
+        "paths": {
+            "/students": {
+                "get": {
+                    "responses": {
+                        "200": {
+                            "description": "Success",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "$ref": "#/components/schemas/Student"
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        },
+        "components": {
+            "schemas": {
+                "Student": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "friend": {
+                            "$ref": "#/components/schemas/Friend"
+                        },
+                    },
+                },
+                "Friend": {
+                    "type": "object",
+                    "properties": {
+                        "student": {
+                            "$ref": "#/components/schemas/Student"
+                        },
+                        "email": {"type": "string"},
+                    },
+                },
+            }
+        },
+    }
+
+    new_spec = deepcopy(spec)
+    del new_spec["components"]["schemas"]["Friend"][
+        "properties"
+    ]["email"]
+
+    result = compare_openapi_specs(spec, new_spec)
+
+    assert result["breaking"] is True
