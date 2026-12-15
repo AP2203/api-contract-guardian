@@ -681,8 +681,8 @@ function fixCode(ts, changes, after) {
 function analyzeLocally(diff, ts) {
   const { changes, after } = findChanges(diff);
   if (!changes.length)
-    return { breaking: false, fixed: ts,
-      text: "NO BREAKING CHANGE DETECTED:\n- The built-in analyzer found no renamed, removed, retyped or moved fields.\n  It reads Pydantic fields and returned dict keys only." };
+    return { supported: false, breaking: false, fixed: "",
+      text: "ANALYSIS INCONCLUSIVE — UNSUPPORTED DIFF:\n- No supported Pydantic field or returned-dictionary changes were detected.\n- This analyzer cannot reliably analyze TypeScript diffs or arbitrary Git diffs.\n- No Safe conclusion or fixed code is provided. Use a supported Python/Pydantic backend diff or the dedicated TypeScript comparison tool." };
   const bullets = changes.map(c => {
     const p = c.cls === "response" ? c.name : `${c.cls}.${c.name}`;
     if (c.kind === "rename") return `- Renamed key: \`${p}\` → \`${c.newName}\``;
@@ -691,8 +691,11 @@ function analyzeLocally(diff, ts) {
     return `- Removed field: \`${p}\``;
   });
   const fixed = fixCode(ts, changes, after);
-  return { breaking: true, fixed,
-    text: `BREAKING CHANGE DETECTED:\n${bullets.join("\n")}\n\nFIXED FRONTEND CODE:\n${fixed}` };
+  const hasIncompleteFix = changes.some(c =>
+    c.kind === "removed" && new RegExp(`\\.${esc(c.name)}\\b`).test(fixed)
+  );
+  return { supported: true, breaking: true, fixed,
+    text: `BREAKING CHANGE DETECTED:\n${bullets.join("\n")}\n\n${hasIncompleteFix ? "INCOMPLETE FIX — MANUAL REVIEW REQUIRED" : "SUGGESTED FRONTEND UPDATE"}:\n${fixed}${hasIncompleteFix ? "\n\n⚠ Removed fields may still be referenced. Review and update these usages manually before using this code." : ""}` };
 }
  
 /* ===== Remote inference ===== */
@@ -812,7 +815,10 @@ async function run() {
   const result = analyzeLocally(diff, ts);
   fixedCode = result.fixed;
   render(warning + result.text);
-  setStatus(result.breaking ? "Breaking · built-in" : "Safe · built-in", result.breaking ? "var(--danger)" : "var(--ok)");
+  setStatus(
+    result.supported === false ? "Unsupported · built-in" : result.breaking ? "Breaking · built-in" : "Safe · built-in",
+    result.supported === false ? "var(--accent)" : result.breaking ? "var(--danger)" : "var(--ok)"
+  );
   $("run").disabled = false;
 }
  
