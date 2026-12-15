@@ -142,6 +142,64 @@
     <p class="muted text-xs mt-2">The built-in analyzer is pattern-based, not the AI model. Review suggested code and type-check it before merging.</p>
   </section>
 
+  <!-- Groq AI Analysis: separate from existing analyzers -->
+  <section id="groq-ai-workbench" class="glass rounded-3xl p-6 space-y-5">
+    <div>
+      <span class="chip rounded-full px-3 py-1 text-xs">Groq AI · FastAPI</span>
+      <h2 class="text-2xl font-bold mt-3">AI Impact Analysis</h2>
+      <p class="muted text-sm mt-1">
+        Generate an AI explanation, frontend impact analysis and suggested TypeScript fix.
+        Uses the Backend API Diff and Frontend TypeScript Code entered above.
+      </p>
+    </div>
+
+    <button id="groq-analyze-btn" type="button"
+      class="primary rounded-xl px-6 py-3 font-semibold w-full">
+      Analyze with Groq AI
+    </button>
+
+    <div class="flex flex-wrap items-center gap-3">
+      <span class="font-semibold">AI Status</span>
+      <span id="groq-ai-status" class="chip rounded-full px-3 py-1 text-xs">Ready</span>
+    </div>
+
+    <div class="space-y-2">
+      <h3 class="font-semibold">Explanation</h3>
+      <pre id="groq-explanation" class="code rounded-xl p-4 whitespace-pre-wrap">AI explanation will appear here.</pre>
+    </div>
+
+    <div class="space-y-2">
+      <h3 class="font-semibold">Frontend Impact</h3>
+      <pre id="groq-impact" class="code rounded-xl p-4 whitespace-pre-wrap">Impact analysis will appear here.</pre>
+    </div>
+
+    <div class="space-y-2">
+      <h3 class="font-semibold">Suggested Fix</h3>
+      <pre id="groq-suggested-fix" class="code rounded-xl p-4 whitespace-pre-wrap">Suggested fix will appear here.</pre>
+    </div>
+
+    <div class="space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-semibold">Generated TypeScript Code</h3>
+        <button id="groq-copy-code-btn" type="button"
+          class="chip rounded-xl px-4 py-2 text-sm">
+          Copy AI Code
+        </button>
+      </div>
+      <pre id="groq-fixed-code" class="code rounded-xl p-4 overflow-auto max-h-96 whitespace-pre-wrap">Generated code will appear here.</pre>
+    </div>
+
+    <div class="space-y-2">
+      <h3 class="font-semibold">TypeScript Syntax Validation</h3>
+      <pre id="groq-validation" class="code rounded-xl p-4 whitespace-pre-wrap">Validation result will appear here.</pre>
+    </div>
+
+    <p class="muted text-xs">
+      Syntax validation does not guarantee semantic correctness. Review and test generated code before using it.
+      Your Groq API key remains on the backend and is never sent to this browser.
+    </p>
+  </section>
+
   <!-- OpenAPI Workbench: separate from the existing Git Diff analyzer -->
   <section id="openapi-workbench" class="glass rounded-3xl p-6 space-y-6">
     <div>
@@ -1033,6 +1091,125 @@ $("clear-typescript-compare-btn").addEventListener("click", () => {
   $("typescript-compare-result").textContent =
     "Enter both TypeScript versions and click Compare.";
   $("typescript-compare-status").textContent = "Ready";
+});
+
+
+// ===== Groq AI Workbench =====
+
+let groqFixedCode = "";
+
+$("groq-analyze-btn").addEventListener("click", async () => {
+  const backendDiff = $("diff").value.trim();
+  const frontendCode = $("ts").value.trim();
+  const outputIds = [
+    "groq-explanation",
+    "groq-impact",
+    "groq-suggested-fix",
+    "groq-fixed-code",
+    "groq-validation"
+  ];
+  const button = $("groq-analyze-btn");
+  const status = $("groq-ai-status");
+
+  if (!backendDiff || !frontendCode) {
+    status.textContent = "Input required";
+    $("groq-explanation").textContent =
+      "Please enter both Backend API Git Diff and Frontend TypeScript Code above.";
+    return;
+  }
+
+  const baseUrl = $("api-base-url").value.trim().replace(/\/+$/, "");
+
+  if (!baseUrl) {
+    status.textContent = "Missing backend URL";
+    return;
+  }
+
+  button.disabled = true;
+  status.textContent = "Calling Groq AI...";
+  groqFixedCode = "";
+
+  outputIds.forEach(id => {
+    $(id).textContent = "Waiting for AI response...";
+  });
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 100000);
+
+    let response;
+    let data;
+    try {
+      response = await fetch(`${baseUrl}/api/v1/ai/analyze`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          backend_diff: backendDiff,
+          frontend_code: frontendCode
+        }),
+        signal: controller.signal
+      });
+
+      data = await response.json();
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    if (!response.ok) {
+      const detail = data.detail ?? data.message ?? data;
+      throw new Error(
+        typeof detail === "string" ? detail : JSON.stringify(detail, null, 2)
+      );
+    }
+
+    $("groq-explanation").textContent = data.explanation;
+    $("groq-impact").textContent = data.impact;
+    $("groq-suggested-fix").textContent = data.suggested_fix;
+    $("groq-fixed-code").textContent =
+      data.fixed_code || "AI did not generate a safe code suggestion.";
+
+    $("groq-validation").textContent =
+      JSON.stringify(data.validation, null, 2);
+
+    groqFixedCode = data.validation?.valid ? data.fixed_code : "";
+
+    status.textContent =
+      `Success · ${data.model} · ${
+        data.validation?.valid ? "Syntax valid" : "Review required"
+      }`;
+
+  } catch (error) {
+    status.textContent = "AI request failed";
+    $("groq-explanation").textContent =
+      error.name === "AbortError"
+        ? "The AI request timed out. Please try again."
+        : `Request failed: ${error.message}`;
+    $("groq-impact").textContent = "No result available.";
+    $("groq-suggested-fix").textContent = "No result available.";
+    $("groq-fixed-code").textContent = "No result available.";
+    $("groq-validation").textContent = "No validation result available.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("groq-copy-code-btn").addEventListener("click", async () => {
+  if (!groqFixedCode) {
+    $("groq-ai-status").textContent =
+      "No syntax-valid code available to copy.";
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(groqFixedCode);
+    $("groq-copy-code-btn").textContent = "Copied!";
+    setTimeout(() => {
+      $("groq-copy-code-btn").textContent = "Copy AI Code";
+    }, 1500);
+  } catch {
+    $("groq-ai-status").textContent =
+      "Clipboard unavailable. Select and copy the code manually.";
+  }
 });
 
 </script>
