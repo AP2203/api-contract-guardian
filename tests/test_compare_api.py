@@ -124,3 +124,40 @@ def test_compare_rejects_file_over_size_limit():
     )
 
     assert response.status_code == 413
+
+
+def test_compare_rejects_missing_internal_reference_with_cors_header():
+    invalid_api = """
+openapi: 3.0.3
+info:
+  title: Ref Test
+  version: 1.0.0
+paths:
+  /users:
+    get:
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Missing'
+components:
+  schemas: {}
+"""
+
+    response = client.post(
+        "/api/v1/compare",
+        files={
+            "old_file": ("old-api.yaml", OLD_API, "application/yaml"),
+            "new_file": ("new-api.yaml", invalid_api, "application/yaml"),
+        },
+        headers={"Origin": "http://localhost:5500"},
+    )
+
+    assert response.status_code == 422
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5500"
+    assert any(
+        "/components/schemas/Missing" in error
+        for error in response.json()["detail"]["errors"]
+    )

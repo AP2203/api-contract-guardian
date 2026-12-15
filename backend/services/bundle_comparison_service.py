@@ -3,6 +3,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import yaml
+from referencing.exceptions import Unresolvable
 from openapi_spec_validator import validate_spec
 from openapi_spec_validator.exceptions import OpenAPISpecValidatorError
 from openapi_spec_validator.validation.exceptions import OpenAPIValidationError
@@ -64,7 +65,11 @@ def load_openapi_bundle_context(bundle_content: bytes, main_file: str):
 
         try:
             validate_spec(resolved_specification)
-        except (OpenAPISpecValidatorError, OpenAPIValidationError) as error:
+        except (
+            OpenAPISpecValidatorError,
+            OpenAPIValidationError,
+            Unresolvable,
+        ) as error:
             raise BundleValidationError(str(error)) from error
 
         yield resolved_specification
@@ -103,6 +108,7 @@ def compare_openapi_bundles(
         BundleValidationError,
         OpenAPISpecValidatorError,
         OpenAPIValidationError,
+        Unresolvable,
         RecursionError,
     ) as error:
         raise BundleValidationError(str(error)) from error

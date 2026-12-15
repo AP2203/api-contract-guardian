@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import yaml
+from referencing.exceptions import Unresolvable
 from openapi_spec_validator import validate_spec
 from openapi_spec_validator.exceptions import OpenAPISpecValidatorError
 from openapi_spec_validator.validation.exceptions import OpenAPIValidationError
@@ -49,7 +50,11 @@ def validate_openapi_content(content: str, filename: str) -> dict:
     try:
         validate_spec(specification)
 
-    except (OpenAPISpecValidatorError, OpenAPIValidationError) as error:
+    except (
+        OpenAPISpecValidatorError,
+        OpenAPIValidationError,
+        Unresolvable,
+    ) as error:
         return {
             "valid": False,
             "filename": filename,

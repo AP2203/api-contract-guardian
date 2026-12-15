@@ -77,7 +77,7 @@ def make_zip(files):
     return buffer.getvalue()
 
 
-def compare_bundles(old_bundle, new_bundle):
+def compare_bundles(old_bundle, new_bundle, headers=None):
     return client.post(
         "/api/v1/compare-bundles",
         files={
@@ -96,6 +96,7 @@ def compare_bundles(old_bundle, new_bundle):
             "old_main_file": "openapi.yaml",
             "new_main_file": "openapi.yaml",
         },
+        headers=headers,
     )
 
 
@@ -200,3 +201,41 @@ def test_compare_bundles_rejects_oversized_upload():
 
     assert response.status_code == 413
     assert "20 mb" in response.json()["detail"].lower()
+
+
+def test_compare_bundles_rejects_missing_internal_reference_with_cors():
+    invalid_spec = """
+openapi: 3.0.3
+info:
+  title: Internal Ref Test
+  version: 1.0.0
+paths:
+  /users:
+    get:
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Missing'
+components:
+  schemas: {}
+"""
+
+    bundle = make_zip([
+        ("openapi.yaml", invalid_spec),
+    ])
+
+    response = compare_bundles(
+        bundle,
+        bundle,
+        headers={"Origin": "http://localhost:5500"},
+    )
+
+    assert response.status_code == 422
+    assert "/components/schemas/Missing" in response.json()["detail"]
+    assert (
+        response.headers.get("access-control-allow-origin")
+        == "http://localhost:5500"
+    )
