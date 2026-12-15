@@ -223,6 +223,97 @@
     </div>
   </section>
 
+
+  <!-- TypeScript AST Workbench: separate from existing analyzers -->
+  <section id="typescript-ast-workbench" class="glass rounded-3xl p-6 space-y-5">
+    <div>
+      <span class="chip rounded-full px-3 py-1 text-xs">Tree-sitter Integration</span>
+      <h2 class="text-2xl font-bold mt-3">TypeScript AST Workbench</h2>
+      <p class="muted text-sm mt-1">
+        Parse TypeScript interfaces, type aliases, properties, optional fields and readonly fields using the FastAPI backend.
+      </p>
+    </div>
+
+    <div class="space-y-2">
+      <label for="ast-source" class="block text-sm font-semibold">TypeScript Source Code</label>
+      <textarea id="ast-source"
+        class="code w-full h-72 rounded-xl p-4 resize-y whitespace-pre"
+        spellcheck="false"
+        wrap="off"
+        placeholder="interface User {&#10;  id: number;&#10;  email?: string;&#10;}"></textarea>
+    </div>
+
+    <div class="flex flex-col sm:flex-row gap-3">
+      <button id="analyze-ast-btn" type="button"
+        class="primary rounded-xl px-6 py-3 font-semibold">
+        Analyze TypeScript AST
+      </button>
+      <button id="clear-ast-btn" type="button"
+        class="chip rounded-xl px-6 py-3 font-semibold">
+        Clear
+      </button>
+    </div>
+
+    <div class="space-y-2">
+      <div class="flex flex-wrap items-center gap-3">
+        <h3 class="font-semibold">AST Analysis Result</h3>
+        <span id="ast-status" class="chip rounded-full px-3 py-1 text-xs">Ready</span>
+      </div>
+      <pre id="ast-result"
+        class="code rounded-xl p-4 overflow-auto max-h-[32rem] whitespace-pre-wrap"
+        aria-live="polite">Enter TypeScript source and click Analyze TypeScript AST.</pre>
+    </div>
+
+    <!-- TypeScript Compatibility Comparison -->
+    <div class="border-t border-white/10 pt-6 space-y-5">
+      <div>
+        <h3 class="text-xl font-bold">TypeScript Compatibility Checker</h3>
+        <p class="muted text-sm mt-1">
+          Compare two API type definitions and identify potentially breaking changes.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="space-y-2">
+          <label for="old-ts-source" class="block text-sm font-semibold">Old TypeScript Version</label>
+          <textarea id="old-ts-source"
+            class="code w-full h-64 rounded-xl p-4 resize-y whitespace-pre"
+            spellcheck="false" wrap="off"
+            placeholder="interface User {&#10;  id: number;&#10;  name: string;&#10;}"></textarea>
+        </div>
+
+        <div class="space-y-2">
+          <label for="new-ts-source" class="block text-sm font-semibold">New TypeScript Version</label>
+          <textarea id="new-ts-source"
+            class="code w-full h-64 rounded-xl p-4 resize-y whitespace-pre"
+            spellcheck="false" wrap="off"
+            placeholder="interface User {&#10;  id: number;&#10;  name?: string;&#10;}"></textarea>
+        </div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-3">
+        <button id="compare-typescript-btn" type="button"
+          class="primary rounded-xl px-6 py-3 font-semibold">
+          Compare TypeScript Versions
+        </button>
+        <button id="clear-typescript-compare-btn" type="button"
+          class="chip rounded-xl px-6 py-3 font-semibold">
+          Clear Comparison
+        </button>
+      </div>
+
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center gap-3">
+          <h3 class="font-semibold">Compatibility Result</h3>
+          <span id="typescript-compare-status" class="chip rounded-full px-3 py-1 text-xs">Ready</span>
+        </div>
+        <pre id="typescript-compare-result"
+          class="code rounded-xl p-4 overflow-auto max-h-[32rem] whitespace-pre-wrap"
+          aria-live="polite">Enter both TypeScript versions and click Compare.</pre>
+      </div>
+    </div>
+  </section>
+
 </main>
  
 <script>
@@ -808,6 +899,140 @@ $("compare-bundles-btn").addEventListener("click", async () => {
   form.append("new_main_file", newMain);
 
   await openApiRequest("compare-bundles", form, "compare-bundles-result", 40 * 1024 * 1024);
+});
+
+
+// ===== TypeScript AST Workbench =====
+$("analyze-ast-btn").addEventListener("click", async () => {
+  const source = $("ast-source").value;
+  const output = $("ast-result");
+  const status = $("ast-status");
+  const button = $("analyze-ast-btn");
+
+  if (!source.trim()) {
+    output.textContent = "Please enter TypeScript source code.";
+    status.textContent = "Input required";
+    return;
+  }
+
+  const baseUrl = $("api-base-url").value.trim().replace(/\/+$/, "");
+
+  if (!baseUrl) {
+    output.textContent = "Please enter the FastAPI backend URL in the OpenAPI Workbench.";
+    status.textContent = "Missing URL";
+    return;
+  }
+
+  button.disabled = true;
+  status.textContent = "Analyzing...";
+  output.textContent = "Parsing TypeScript source with Tree-sitter...";
+
+  try {
+    const response = await fetch(`${baseUrl}/api/v1/analyze-typescript`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ source })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      const detail = data.detail ?? data.message ?? data;
+      throw new Error(
+        typeof detail === "string" ? detail : JSON.stringify(detail, null, 2)
+      );
+    }
+
+    output.textContent = JSON.stringify(data, null, 2);
+    status.textContent = data.valid ? "Valid TypeScript" : "Syntax errors found";
+  } catch (error) {
+    output.textContent =
+      `Request failed: ${error.message}\n\nCheck the FastAPI server and backend CORS configuration.`;
+    status.textContent = "Request failed";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("clear-ast-btn").addEventListener("click", () => {
+  $("ast-source").value = "";
+  $("ast-result").textContent =
+    "Enter TypeScript source and click Analyze TypeScript AST.";
+  $("ast-status").textContent = "Ready";
+});
+
+
+// ===== TypeScript Compatibility Comparison =====
+$("compare-typescript-btn").addEventListener("click", async () => {
+  const oldSource = $("old-ts-source").value;
+  const newSource = $("new-ts-source").value;
+  const output = $("typescript-compare-result");
+  const status = $("typescript-compare-status");
+  const button = $("compare-typescript-btn");
+
+  if (!oldSource.trim() || !newSource.trim()) {
+    output.textContent = "Please enter both old and new TypeScript versions.";
+    status.textContent = "Input required";
+    return;
+  }
+
+  const baseUrl = $("api-base-url").value.trim().replace(/\/+$/, "");
+
+  if (!baseUrl) {
+    output.textContent = "Please enter the FastAPI backend URL in the OpenAPI Workbench.";
+    status.textContent = "Missing URL";
+    return;
+  }
+
+  button.disabled = true;
+  status.textContent = "Comparing...";
+  output.textContent = "Comparing TypeScript AST structures...";
+
+  try {
+    const response = await fetch(`${baseUrl}/api/v1/compare-typescript`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        old_source: oldSource,
+        new_source: newSource
+      })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      const detail = data.detail ?? data.message ?? data;
+      throw new Error(
+        typeof detail === "string" ? detail : JSON.stringify(detail, null, 2)
+      );
+    }
+
+    output.textContent = JSON.stringify(data, null, 2);
+
+    if (!data.valid) {
+      status.textContent = "Invalid TypeScript";
+    } else if (data.breaking) {
+      status.textContent = `${data.summary.total_breaking_changes} Breaking Change(s)`;
+    } else {
+      status.textContent = "Backward Compatible";
+    }
+  } catch (error) {
+    output.textContent =
+      `Request failed: ${error.message}\n\nCheck the FastAPI server and backend CORS configuration.`;
+    status.textContent = "Request failed";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("clear-typescript-compare-btn").addEventListener("click", () => {
+  $("old-ts-source").value = "";
+  $("new-ts-source").value = "";
+  $("typescript-compare-result").textContent =
+    "Enter both TypeScript versions and click Compare.";
+  $("typescript-compare-status").textContent = "Ready";
 });
 
 </script>

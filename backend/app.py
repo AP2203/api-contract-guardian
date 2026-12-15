@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.routes.comparison import router as comparison_router
 from backend.routes.validation import router as validation_router
+from backend.routes.typescript import router as typescript_router
 
 app = FastAPI(
     title="API Contract Guardian",
@@ -36,6 +37,7 @@ app.add_middleware(
 
 app.include_router(validation_router)
 app.include_router(comparison_router)
+app.include_router(typescript_router)
 
 
 @app.get("/")
