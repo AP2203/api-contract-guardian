@@ -449,3 +449,169 @@ def test_primitive_to_empty_object_is_breaking():
         "property_type_changed"
     )
     assert result["breaking_changes"][0]["property"] == "User.metadata"
+
+
+def test_extract_numeric_and_string_enum_members():
+    result = analyze_typescript("""
+    enum Status {
+        Pending,
+        Active = "active",
+        Complete = 3,
+    }
+    """)
+
+    assert result["valid"] is True
+    declaration = result["declarations"][0]
+
+    assert declaration["name"] == "Status"
+    assert declaration["kind"] == "enum"
+    assert declaration["members"] == [
+        {"name": "Pending", "value": "0"},
+        {"name": "Active", "value": '"active"'},
+        {"name": "Complete", "value": "3"},
+    ]
+
+
+def test_enum_member_removal_is_breaking():
+    result = compare_typescript(
+        'enum Status { Pending, Active = "active" }',
+        'enum Status { Pending }',
+    )
+
+    assert result["valid"] is True
+    assert result["breaking"] is True
+    assert any(
+        item["kind"] == "enum_member_removed"
+        and item["member"] == "Status.Active"
+        for item in result["breaking_changes"]
+    )
+
+
+def test_enum_member_value_change_is_breaking():
+    result = compare_typescript(
+        'enum Status { Active = "active" }',
+        'enum Status { Active = "enabled" }',
+    )
+
+    assert result["breaking"] is True
+    assert any(
+        item["kind"] == "enum_member_value_changed"
+        for item in result["breaking_changes"]
+    )
+
+
+def test_enum_member_addition_respects_api_direction():
+    old = 'enum Status { Pending }'
+    new = 'enum Status { Pending, Active = "active" }'
+
+    request_result = compare_typescript(old, new, direction="request")
+    response_result = compare_typescript(old, new, direction="response")
+
+    assert request_result["valid"] is True
+    assert request_result["breaking"] is False
+
+    assert response_result["valid"] is True
+    assert response_result["breaking"] is True
+    assert any(
+        item["kind"] == "enum_member_added"
+        for item in response_result["breaking_changes"]
+    )
+
+
+def test_implicit_numeric_enum_values_are_resolved():
+    result = analyze_typescript("""
+    enum Status {
+        Pending,
+        Active,
+        Complete = 5,
+        Archived,
+    }
+    """)
+
+    assert result["valid"] is True
+    assert result["declarations"][0]["members"] == [
+        {"name": "Pending", "value": "0"},
+        {"name": "Active", "value": "1"},
+        {"name": "Complete", "value": "5"},
+        {"name": "Archived", "value": "6"},
+    ]
+
+
+def test_reordering_implicit_enum_members_detects_value_changes():
+    result = compare_typescript(
+        "enum Status { Pending, Active }",
+        "enum Status { Active, Pending }",
+    )
+
+    assert result["valid"] is True
+    assert result["breaking"] is True
+    assert sum(
+        item["kind"] == "enum_member_value_changed"
+        for item in result["breaking_changes"]
+    ) == 2
+
+
+def test_enum_numeric_literals_are_normalized():
+    result = analyze_typescript("""
+    enum NumericValues {
+        Negative = -1,
+        Decimal = 1.5,
+        Exponent = 1e3,
+        Hex = 0x10,
+        Separated = 1_000,
+    }
+    """)
+
+    assert result["valid"] is True
+    assert result["declarations"][0]["members"] == [
+        {"name": "Negative", "value": "-1"},
+        {"name": "Decimal", "value": "1.5"},
+        {"name": "Exponent", "value": "1000"},
+        {"name": "Hex", "value": "16"},
+        {"name": "Separated", "value": "1000"},
+    ]
+
+
+def test_equivalent_numeric_enum_values_are_not_reported_as_changes():
+    result = compare_typescript(
+        "enum Status { Active = 0x10 }",
+        "enum Status { Active = 16 }",
+    )
+
+    assert result["valid"] is True
+    assert result["breaking"] is False
+    assert result["breaking_changes"] == []
+
+
+def test_large_numeric_enum_values_preserve_precision():
+    result = analyze_typescript("""
+    enum LargeValues {
+        Exact = 1234567890123456789012345678901234567890,
+        Next,
+    }
+    """)
+
+    assert result["valid"] is True
+    assert result["declarations"][0]["members"] == [
+        {
+            "name": "Exact",
+            "value": "1234567890123456789012345678901234567890",
+        },
+        {
+            "name": "Next",
+            "value": "1234567890123456789012345678901234567891",
+        },
+    ]
+
+
+def test_large_exponent_enum_value_preserves_precision():
+    result = analyze_typescript("""
+    enum LargeValues {
+        Exact = 1.23456789012345678901234567890123456789e30,
+    }
+    """)
+
+    assert result["valid"] is True
+    assert result["declarations"][0]["members"][0]["value"] == (
+        "1234567890123456789012345678901.23456789"
+    )

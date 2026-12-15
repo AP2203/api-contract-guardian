@@ -1,3 +1,5 @@
+from decimal import Decimal, InvalidOperation, localcontext
+
 from tree_sitter import Language, Parser
 import tree_sitter_typescript as ts
 
@@ -8,6 +10,37 @@ MAX_SOURCE_SIZE = 1024 * 1024
 
 def _node_text(node) -> str:
     return node.text.decode("utf-8")
+
+
+def _normalize_enum_numeric_value(value: str) -> str | None:
+    value = value.replace("_", "").strip()
+
+    try:
+        if value.lower().startswith(("0x", "0b", "0o")) or value.lower().startswith(
+            ("-0x", "-0b", "-0o", "+0x", "+0b", "+0o")
+        ):
+            return str(int(value, 0))
+
+        number = Decimal(value)
+
+        if not number.is_finite():
+            return None
+
+        if number == 0:
+            return "0"
+
+        # Avoid producing excessively large strings from extreme exponents.
+        if abs(number.adjusted()) > 10000:
+            return None
+
+        result = format(number, "f")
+
+        if "." in result:
+            result = result.rstrip("0").rstrip(".")
+
+        return result
+    except (ValueError, InvalidOperation):
+        return None
 
 
 def _extract_properties(container) -> list[dict]:
@@ -80,6 +113,61 @@ def _extract_declarations(root) -> list[dict]:
                     "properties": _extract_properties(body),
                 }
             )
+
+        elif node.type == "enum_declaration":
+            name_node = node.child_by_field_name("name")
+            body = node.child_by_field_name("body")
+
+            if name_node is None or body is None:
+                continue
+
+            members = []
+            next_numeric_value = Decimal(0)
+
+            for member in body.named_children:
+                if member.type == "enum_assignment":
+                    member_name = member.named_children[0]
+                    member_value = member.named_children[1]
+                    raw_value = _node_text(member_value)
+
+                    numeric_value = _normalize_enum_numeric_value(raw_value)
+
+                    if numeric_value is not None:
+                        value = numeric_value
+                        number = Decimal(numeric_value)
+
+                        precision = max(
+                            28,
+                            len(number.as_tuple().digits),
+                            number.adjusted() + 2,
+                        )
+                        with localcontext() as context:
+                            context.prec = precision
+                            next_numeric_value = number + 1
+                    else:
+                        value = raw_value
+                        next_numeric_value = None
+                else:
+                    member_name = member
+                    value = (
+                        _normalize_enum_numeric_value(str(next_numeric_value))
+                        if next_numeric_value is not None
+                        else None
+                    )
+
+                    if next_numeric_value is not None:
+                        next_numeric_value += 1
+
+                members.append({
+                    "name": _node_text(member_name),
+                    "value": value,
+                })
+
+            declarations.append({
+                "name": _node_text(name_node),
+                "kind": "enum",
+                "members": members,
+            })
 
         elif node.type == "type_alias_declaration":
             name_node = node.child_by_field_name("name")
@@ -325,6 +413,48 @@ def compare_typescript(
                     f"{old_decl['kind']} to {new_decl['kind']}."
                 ),
             })
+            continue
+
+        if old_decl["kind"] == "enum":
+            old_members = {
+                member["name"]: member
+                for member in old_decl["members"]
+            }
+            new_members = {
+                member["name"]: member
+                for member in new_decl["members"]
+            }
+
+            for member_name, old_member in old_members.items():
+                member_path = f"{name}.{member_name}"
+                new_member = new_members.get(member_name)
+
+                if new_member is None:
+                    add_change({
+                        "kind": "enum_member_removed",
+                        "declaration": name,
+                        "member": member_path,
+                        "message": f"Enum member '{member_path}' was removed.",
+                    })
+                elif old_member["value"] != new_member["value"]:
+                    add_change({
+                        "kind": "enum_member_value_changed",
+                        "declaration": name,
+                        "member": member_path,
+                        "old_value": old_member["value"],
+                        "new_value": new_member["value"],
+                        "message": f"Enum member '{member_path}' changed value.",
+                    })
+
+            for member_name in new_members:
+                if member_name not in old_members:
+                    add_change({
+                        "kind": "enum_member_added",
+                        "declaration": name,
+                        "member": f"{name}.{member_name}",
+                        "message": f"Enum member '{name}.{member_name}' was added.",
+                    }, breaking=(direction == "response"))
+
             continue
 
         if old_decl["kind"] == "type" and not old_decl["properties"]:
