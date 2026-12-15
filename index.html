@@ -141,6 +141,88 @@
     <pre id="output" class="code rounded-xl p-4 overflow-auto max-h-[36rem]">Press "Analyze Contract" to begin.</pre>
     <p class="muted text-xs mt-2">The built-in analyzer is pattern-based, not the AI model. Review suggested code and type-check it before merging.</p>
   </section>
+
+  <!-- OpenAPI Workbench: separate from the existing Git Diff analyzer -->
+  <section id="openapi-workbench" class="glass rounded-3xl p-6 space-y-6">
+    <div>
+      <span class="chip rounded-full px-3 py-1 text-xs">FastAPI Integration</span>
+      <h2 class="text-2xl font-bold mt-3">OpenAPI Workbench</h2>
+      <p class="muted text-sm mt-1">Validate specifications, inspect ZIP bundles and compare API versions.</p>
+    </div>
+
+    <div class="space-y-2">
+      <label for="api-base-url" class="block text-sm font-semibold">FastAPI Backend URL</label>
+      <input id="api-base-url" type="url"
+        class="field w-full rounded-xl px-4 py-3 text-sm"
+        placeholder="http://127.0.0.1:8000"
+        value="http://127.0.0.1:8000">
+      <p class="muted text-xs">Use your Render backend URL after deployment. Do not add /api/v1 at the end.</p>
+    </div>
+
+    <div class="grid lg:grid-cols-2 gap-5">
+      <div class="rounded-2xl border border-white/10 p-4 space-y-3">
+        <h3 class="font-semibold">01 · Validate OpenAPI</h3>
+        <p class="muted text-sm">Check a single OpenAPI JSON or YAML file.</p>
+        <input id="validate-file" type="file" accept=".json,.yaml,.yml"
+          class="field w-full rounded-xl p-3 text-sm">
+        <button id="validate-btn" type="button" class="primary rounded-xl px-5 py-3 font-semibold w-full">
+          Validate Specification
+        </button>
+        <pre id="validate-result" class="code rounded-xl p-3 text-sm overflow-auto max-h-64 whitespace-pre-wrap" aria-live="polite">Validation result will appear here.</pre>
+      </div>
+
+      <div class="rounded-2xl border border-white/10 p-4 space-y-3">
+        <h3 class="font-semibold">02 · Validate ZIP Bundle</h3>
+        <p class="muted text-sm">Validate a ZIP containing OpenAPI files and external references.</p>
+        <input id="validate-bundle-file" type="file" accept=".zip"
+          class="field w-full rounded-xl p-3 text-sm">
+        <input id="validate-main-file" type="text"
+          class="field w-full rounded-xl px-4 py-3 text-sm"
+          placeholder="Main file path, e.g. openapi.yaml">
+        <button id="validate-bundle-btn" type="button" class="primary rounded-xl px-5 py-3 font-semibold w-full">
+          Validate Bundle
+        </button>
+        <pre id="validate-bundle-result" class="code rounded-xl p-3 text-sm overflow-auto max-h-64 whitespace-pre-wrap" aria-live="polite">Bundle result will appear here.</pre>
+      </div>
+
+      <div class="rounded-2xl border border-white/10 p-4 space-y-3">
+        <h3 class="font-semibold">03 · Compare OpenAPI Files</h3>
+        <p class="muted text-sm">Detect breaking changes between old and new API specifications.</p>
+        <label class="block text-xs muted" for="compare-old-file">Old specification</label>
+        <input id="compare-old-file" type="file" accept=".json,.yaml,.yml"
+          class="field w-full rounded-xl p-3 text-sm">
+        <label class="block text-xs muted" for="compare-new-file">New specification</label>
+        <input id="compare-new-file" type="file" accept=".json,.yaml,.yml"
+          class="field w-full rounded-xl p-3 text-sm">
+        <button id="compare-btn" type="button" class="primary rounded-xl px-5 py-3 font-semibold w-full">
+          Compare Specifications
+        </button>
+        <pre id="compare-result" class="code rounded-xl p-3 text-sm overflow-auto max-h-64 whitespace-pre-wrap" aria-live="polite">Comparison result will appear here.</pre>
+      </div>
+
+      <div class="rounded-2xl border border-white/10 p-4 space-y-3">
+        <h3 class="font-semibold">04 · Compare ZIP Bundles</h3>
+        <p class="muted text-sm">Compare two complete API bundles, including external references.</p>
+        <label class="block text-xs muted" for="compare-old-bundle">Old ZIP bundle</label>
+        <input id="compare-old-bundle" type="file" accept=".zip"
+          class="field w-full rounded-xl p-3 text-sm">
+        <input id="compare-old-main" type="text"
+          class="field w-full rounded-xl px-4 py-3 text-sm"
+          placeholder="Old main file, e.g. openapi.yaml">
+        <label class="block text-xs muted" for="compare-new-bundle">New ZIP bundle</label>
+        <input id="compare-new-bundle" type="file" accept=".zip"
+          class="field w-full rounded-xl p-3 text-sm">
+        <input id="compare-new-main" type="text"
+          class="field w-full rounded-xl px-4 py-3 text-sm"
+          placeholder="New main file, e.g. openapi.yaml">
+        <button id="compare-bundles-btn" type="button" class="primary rounded-xl px-5 py-3 font-semibold w-full">
+          Compare Bundles
+        </button>
+        <pre id="compare-bundles-result" class="code rounded-xl p-3 text-sm overflow-auto max-h-64 whitespace-pre-wrap" aria-live="polite">Bundle comparison result will appear here.</pre>
+      </div>
+    </div>
+  </section>
+
 </main>
  
 <script>
@@ -611,6 +693,123 @@ $("copy").onclick = copyFixed;
 $("diff").oninput = $("ts").oninput = reset;
 loadPreset("demo");
 run();
+/* ===== OpenAPI Workbench: FastAPI integration ===== */
+
+async function openApiRequest(endpoint, formData, resultId, maxSize) {
+  const output = $(resultId);
+  const baseUrl = $("api-base-url").value.trim().replace(/\/+$/, "");
+
+  if (!baseUrl) {
+    output.textContent = "Please enter your FastAPI backend URL.";
+    return;
+  }
+
+  const totalSize = [...formData.values()]
+    .filter(value => value instanceof File)
+    .reduce((sum, file) => sum + file.size, 0);
+
+  if (maxSize && totalSize > maxSize) {
+    output.textContent = `File size limit exceeded. Maximum allowed: ${maxSize / (1024 * 1024)} MB.`;
+    return;
+  }
+
+  output.textContent = "Processing request...";
+  try {
+    const response = await fetch(`${baseUrl}/api/v1/${endpoint}`, {
+      method: "POST",
+      body: formData
+    });
+
+    const raw = await response.text();
+    let data;
+
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      data = { message: raw || "The backend returned an empty response." };
+    }
+
+    if (!response.ok) {
+      const detail = data.detail ?? data.message ?? data;
+      throw new Error(
+        typeof detail === "string" ? detail : JSON.stringify(detail, null, 2)
+      );
+    }
+
+    output.textContent = JSON.stringify(data, null, 2);
+  } catch (error) {
+    output.textContent =
+      `Request failed: ${error.message}\n\nCheck that the FastAPI server is running and that its CORS settings allow this frontend origin.`;
+  }
+}
+
+function selectedFile(id, label, outputId) {
+  const file = $(id).files[0];
+  if (!file) {
+    $(outputId).textContent = `Please select ${label}.`;
+    return null;
+  }
+  return file;
+}
+
+$("validate-btn").addEventListener("click", async () => {
+  const file = selectedFile("validate-file", "an OpenAPI file", "validate-result");
+  if (!file) return;
+
+  const form = new FormData();
+  form.append("file", file);
+  await openApiRequest("validate", form, "validate-result", 5 * 1024 * 1024);
+});
+
+$("validate-bundle-btn").addEventListener("click", async () => {
+  const file = selectedFile("validate-bundle-file", "a ZIP bundle", "validate-bundle-result");
+  if (!file) return;
+
+  const mainFile = $("validate-main-file").value.trim();
+  if (!mainFile) {
+    $("validate-bundle-result").textContent = "Please enter the main OpenAPI file path inside the ZIP.";
+    return;
+  }
+
+  const form = new FormData();
+  form.append("file", file);
+  form.append("main_file", mainFile);
+  await openApiRequest("validate-bundle", form, "validate-bundle-result", 20 * 1024 * 1024);
+});
+
+$("compare-btn").addEventListener("click", async () => {
+  const oldFile = selectedFile("compare-old-file", "the old OpenAPI file", "compare-result");
+  const newFile = selectedFile("compare-new-file", "the new OpenAPI file", "compare-result");
+  if (!oldFile || !newFile) return;
+
+  const form = new FormData();
+  form.append("old_file", oldFile);
+  form.append("new_file", newFile);
+  await openApiRequest("compare", form, "compare-result", 10 * 1024 * 1024);
+});
+
+$("compare-bundles-btn").addEventListener("click", async () => {
+  const oldBundle = selectedFile("compare-old-bundle", "the old ZIP bundle", "compare-bundles-result");
+  const newBundle = selectedFile("compare-new-bundle", "the new ZIP bundle", "compare-bundles-result");
+  if (!oldBundle || !newBundle) return;
+
+  const oldMain = $("compare-old-main").value.trim();
+  const newMain = $("compare-new-main").value.trim();
+
+  if (!oldMain || !newMain) {
+    $("compare-bundles-result").textContent = "Please enter both old and new main OpenAPI file paths.";
+    return;
+  }
+
+  const form = new FormData();
+  form.append("old_bundle", oldBundle);
+  form.append("new_bundle", newBundle);
+  form.append("old_main_file", oldMain);
+  form.append("new_main_file", newMain);
+
+  await openApiRequest("compare-bundles", form, "compare-bundles-result", 40 * 1024 * 1024);
+});
+
 </script>
 </body>
 </html>
