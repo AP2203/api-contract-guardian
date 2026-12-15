@@ -182,3 +182,46 @@ test("arbitrary malformed text must be inconclusive, not safe", () => {
   assert.equal(result.breaking, false);
   assert.match(result.text, /UNSUPPORTED DIFF/);
 });
+
+test("one-line interface with a removed field must require manual review", () => {
+  const diff = [
+    "@@ -1,3 +1,2 @@",
+    " class User(BaseModel):",
+    "     id: int",
+    "-    name: str",
+  ].join("\n");
+
+  const result = analyzeLocally(
+    diff,
+    "interface User { id: number; name: string; }"
+  );
+
+  assert.equal(result.supported, true);
+  assert.equal(result.breaking, true);
+  assert.match(result.fixed, /name:\s*string/);
+  assert.match(result.text, /INCOMPLETE FIX — MANUAL REVIEW REQUIRED/);
+});
+
+test("unrelated interface field must not trigger incomplete-fix warning", () => {
+  const diff = [
+    "@@ -1,3 +1,2 @@",
+    " class User(BaseModel):",
+    "     id: int",
+    "-    name: str",
+  ].join("\n");
+
+  const ts = [
+    "interface User {",
+    "  id: number;",
+    "  name: string;",
+    "}",
+    "interface Admin { id: number; name: string; }",
+  ].join("\n");
+
+  const result = analyzeLocally(diff, ts);
+
+  assert.equal(result.supported, true);
+  assert.doesNotMatch(result.fixed, /interface User \{[^}]*name:\s*string/);
+  assert.match(result.fixed, /interface Admin \{ id: number; name: string; \}/);
+  assert.doesNotMatch(result.text, /INCOMPLETE FIX/);
+});

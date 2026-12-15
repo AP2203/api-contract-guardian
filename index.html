@@ -705,9 +705,21 @@ function analyzeLocally(diff, ts) {
     return `- Removed field: \`${p}\``;
   });
   const fixed = fixCode(ts, changes, after);
-  const hasIncompleteFix = changes.some(c =>
-    c.kind === "removed" && new RegExp(`\\.${esc(c.name)}\\b`).test(fixed)
-  );
+  const hasIncompleteFix = changes.some(c => {
+    if (c.kind !== "removed") return false;
+
+    const field = esc(c.name);
+    const remainingAccess = new RegExp(`\\.${field}\\b`).test(fixed);
+    const declaration = new RegExp(
+      `\\b(?:interface\\s+${esc(c.cls)}\\b[^\\{]*|type\\s+${esc(c.cls)}\\s*=\\s*)\\{([^}]*)\\}`,
+      "s"
+    ).exec(fixed);
+    const remainingDeclaration = declaration
+      ? new RegExp(`\\b${field}\\??\\s*:`).test(declaration[1])
+      : false;
+
+    return remainingAccess || remainingDeclaration;
+  });
   return { supported: true, breaking: true, fixed,
     text: `BREAKING CHANGE DETECTED:\n${bullets.join("\n")}\n\n${hasIncompleteFix ? "INCOMPLETE FIX — MANUAL REVIEW REQUIRED" : "SUGGESTED FRONTEND UPDATE"}:\n${fixed}${hasIncompleteFix ? "\n\n⚠ Removed fields may still be referenced. Review and update these usages manually before using this code." : ""}` };
 }
