@@ -349,6 +349,20 @@
         </div>
       </div>
 
+      <div class="space-y-2 max-w-md">
+        <label for="typescript-direction" class="block text-sm font-semibold">
+          API Contract Direction
+        </label>
+        <select id="typescript-direction"
+          class="code w-full rounded-xl p-3">
+          <option value="request">Request / Input — Client sends data</option>
+          <option value="response">Response / Output — Server returns data</option>
+        </select>
+        <p class="muted text-xs">
+          Choose whether these types describe incoming API data or outgoing API responses.
+        </p>
+      </div>
+
       <div class="flex flex-col sm:flex-row gap-3">
         <button id="compare-typescript-btn" type="button"
           class="primary rounded-xl px-6 py-3 font-semibold">
@@ -1060,7 +1074,8 @@ $("compare-typescript-btn").addEventListener("click", async () => {
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({
         old_source: oldSource,
-        new_source: newSource
+        new_source: newSource,
+        direction: $("typescript-direction").value
       })
     });
 
@@ -1075,12 +1090,16 @@ $("compare-typescript-btn").addEventListener("click", async () => {
 
     output.textContent = JSON.stringify(data, null, 2);
 
+    const directionLabel =
+      data.direction === "response" ? "Response" : "Request";
+
     if (!data.valid) {
-      status.textContent = "Invalid TypeScript";
+      status.textContent = `Invalid TypeScript · ${directionLabel}`;
     } else if (data.breaking) {
-      status.textContent = `${data.summary.total_breaking_changes} Breaking Change(s)`;
+      status.textContent =
+        `${data.summary.total_breaking_changes} Breaking Change(s) · ${directionLabel}`;
     } else {
-      status.textContent = "Backward Compatible";
+      status.textContent = `Backward Compatible · ${directionLabel}`;
     }
   } catch (error) {
     output.textContent =
@@ -1094,6 +1113,7 @@ $("compare-typescript-btn").addEventListener("click", async () => {
 $("clear-typescript-compare-btn").addEventListener("click", () => {
   $("old-ts-source").value = "";
   $("new-ts-source").value = "";
+  $("typescript-direction").value = "request";
   $("typescript-compare-result").textContent =
     "Enter both TypeScript versions and click Compare.";
   $("typescript-compare-status").textContent = "Ready";

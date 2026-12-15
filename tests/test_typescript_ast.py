@@ -1,4 +1,4 @@
-from backend.services.typescript_ast import analyze_typescript
+from backend.services.typescript_ast import analyze_typescript, compare_typescript
 
 
 def test_extract_interface_properties():
@@ -188,3 +188,264 @@ def test_compare_typescript_invalid_source():
     assert result["valid"] is False
     assert result["breaking"] is False
     assert result["errors"]["new"]
+
+
+def test_request_optional_to_required_is_breaking():
+    old = "interface User { email?: string; }"
+    new = "interface User { email: string; }"
+
+    result = compare_typescript(old, new, direction="request")
+
+    assert result["breaking"] is True
+    assert result["direction"] == "request"
+    assert result["breaking_changes"][0]["kind"] == "property_became_required"
+
+
+def test_response_required_to_optional_is_breaking():
+    old = "interface User { email: string; }"
+    new = "interface User { email?: string; }"
+
+    result = compare_typescript(old, new, direction="response")
+
+    assert result["breaking"] is True
+    assert result["direction"] == "response"
+    assert result["breaking_changes"][0]["kind"] == "property_became_optional"
+
+
+def test_response_optional_to_required_is_not_breaking():
+    old = "interface User { email?: string; }"
+    new = "interface User { email: string; }"
+
+    result = compare_typescript(old, new, direction="response")
+
+    assert result["breaking"] is False
+    assert result["breaking_changes"] == []
+
+
+def test_invalid_comparison_direction_is_rejected():
+    import pytest
+
+    with pytest.raises(ValueError):
+        compare_typescript(
+            "interface User { id: number; }",
+            "interface User { id: number; }",
+            direction="invalid",
+        )
+
+
+
+
+
+
+
+
+
+
+def test_nested_property_removal_is_breaking():
+    old = """
+    interface User {
+        profile: {
+            address: {
+                city: string;
+            };
+        };
+    }
+    """
+    new = """
+    interface User {
+        profile: {
+            address: {};
+        };
+    }
+    """
+
+    result = compare_typescript(old, new)
+
+    assert result["breaking"] is True
+    assert result["breaking_changes"][0]["kind"] == "property_removed"
+    assert result["breaking_changes"][0]["property"] == (
+        "User.profile.address.city"
+    )
+
+
+def test_nested_required_property_addition_is_breaking():
+    old = """
+    interface User {
+        profile: {
+            address: {
+                city: string;
+            };
+        };
+    }
+    """
+    new = """
+    interface User {
+        profile: {
+            address: {
+                city: string;
+                country: string;
+            };
+        };
+    }
+    """
+
+    result = compare_typescript(old, new)
+
+    assert result["breaking"] is True
+    assert result["breaking_changes"][0]["kind"] == "required_property_added"
+    assert result["breaking_changes"][0]["property"] == (
+        "User.profile.address.country"
+    )
+
+
+def test_nested_optional_property_addition_is_not_breaking():
+    old = """
+    interface User {
+        profile: {
+            address: {
+                city: string;
+            };
+        };
+    }
+    """
+    new = """
+    interface User {
+        profile: {
+            address: {
+                city: string;
+                country?: string;
+            };
+        };
+    }
+    """
+
+    result = compare_typescript(old, new)
+
+    assert result["valid"] is True
+    assert result["breaking"] is False
+    assert result["breaking_changes"] == []
+
+
+def test_nested_formatting_only_change_is_not_breaking():
+    old = """
+    interface User {
+        profile: {
+            address: {
+                city: string;
+            };
+        };
+    }
+    """
+    new = """
+    interface User {
+        profile: {
+            address: { city: string };
+        };
+    }
+    """
+
+    result = compare_typescript(old, new)
+
+    assert result["valid"] is True
+    assert result["breaking"] is False
+
+
+def test_nested_property_type_change_is_breaking():
+    old = """
+    interface User {
+        profile: {
+            address: {
+                city: string;
+            };
+        };
+    }
+    """
+    new = """
+    interface User {
+        profile: {
+            address: {
+                city: number;
+            };
+        };
+    }
+    """
+
+    result = compare_typescript(old, new)
+
+    assert result["breaking"] is True
+    assert result["breaking_changes"][0]["kind"] == "property_type_changed"
+    assert result["breaking_changes"][0]["property"] == (
+        "User.profile.address.city"
+    )
+
+
+def test_nested_optional_to_required_respects_request_direction():
+    old = """
+    interface User {
+        profile: {
+            address?: {
+                city: string;
+            };
+        };
+    }
+    """
+    new = """
+    interface User {
+        profile: {
+            address: {
+                city: string;
+            };
+        };
+    }
+    """
+
+    result = compare_typescript(old, new, direction="request")
+
+    assert result["breaking"] is True
+    assert result["breaking_changes"][0]["kind"] == (
+        "property_became_required"
+    )
+    assert result["breaking_changes"][0]["property"] == (
+        "User.profile.address"
+    )
+
+
+def test_parser_identifies_empty_object_type():
+    result = analyze_typescript(
+        "interface User { metadata: {}; name: string; }"
+    )
+
+    assert result["valid"] is True
+    properties = {
+        prop["name"]: prop
+        for prop in result["declarations"][0]["properties"]
+    }
+
+    assert properties["metadata"]["is_object"] is True
+    assert properties["name"]["is_object"] is False
+
+
+def test_empty_object_to_primitive_is_breaking():
+    result = compare_typescript(
+        "interface User { metadata: {}; }",
+        "interface User { metadata: string; }",
+    )
+
+    assert result["breaking"] is True
+    assert result["breaking_changes"][0]["kind"] == (
+        "property_type_changed"
+    )
+    assert result["breaking_changes"][0]["property"] == "User.metadata"
+
+
+def test_primitive_to_empty_object_is_breaking():
+    result = compare_typescript(
+        "interface User { metadata: string; }",
+        "interface User { metadata: {}; }",
+    )
+
+    assert result["breaking"] is True
+    assert result["breaking_changes"][0]["kind"] == (
+        "property_type_changed"
+    )
+    assert result["breaking_changes"][0]["property"] == "User.metadata"

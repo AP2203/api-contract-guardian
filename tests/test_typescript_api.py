@@ -114,3 +114,33 @@ def test_compare_typescript_source_exceeding_limit():
     )
 
     assert response.status_code == 422
+
+
+def test_compare_typescript_response_direction():
+    response = client.post(
+        "/api/v1/compare-typescript",
+        json={
+            "old_source": "interface User { email: string; }",
+            "new_source": "interface User { email?: string; }",
+            "direction": "response",
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["direction"] == "response"
+    assert data["breaking"] is True
+    assert data["breaking_changes"][0]["kind"] == "property_became_optional"
+
+
+def test_compare_typescript_invalid_direction():
+    response = client.post(
+        "/api/v1/compare-typescript",
+        json={
+            "old_source": "interface User { id: number; }",
+            "new_source": "interface User { id: number; }",
+            "direction": "invalid",
+        },
+    )
+
+    assert response.status_code == 422
