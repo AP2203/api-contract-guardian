@@ -1,6 +1,7 @@
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from backend.services.openapi_validator import validate_openapi_content
+from backend.services.bundle_service import validate_openapi_bundle
 
 router = APIRouter(prefix="/api/v1", tags=["Validation"])
 
@@ -29,3 +30,23 @@ async def validate_openapi(file: UploadFile = File(...)):
         decoded_content,
         file.filename or "",
     )
+
+
+
+MAX_BUNDLE_UPLOAD_SIZE = 20 * 1024 * 1024
+
+
+@router.post("/validate-bundle")
+async def validate_openapi_bundle_endpoint(
+    file: UploadFile = File(...),
+    main_file: str = Form(...),
+):
+    content = await file.read(MAX_BUNDLE_UPLOAD_SIZE + 1)
+
+    if len(content) > MAX_BUNDLE_UPLOAD_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail="ZIP upload exceeds the 20 MB limit.",
+        )
+
+    return validate_openapi_bundle(content, main_file)

@@ -1,0 +1,4 @@
+# Gradio AI application
+gradio
+huggingface_hub
+llama-cpp-python

@@ -6,8 +6,9 @@ from backend.routes.validation import router as validation_router
 app = FastAPI(
     title="API Contract Guardian",
     description=(
-        "Validate OpenAPI specifications and detect "
-        "breaking changes between API versions."
+        "Validate OpenAPI specifications, validate ZIP bundles "
+        "with external references, and detect breaking changes "
+        "between API versions and API bundles."
     ),
     version="1.0.0",
 )
