@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 from backend.services.groq_service import (
     GroqAPIError,
+    GroqInputTooLargeError,
     generate_ai_analysis,
 )
 
@@ -24,6 +25,12 @@ async def analyze_api_compatibility(request: AIAnalysisRequest):
             backend_diff=request.backend_diff,
             frontend_code=request.frontend_code,
         )
+
+    except GroqInputTooLargeError as exc:
+        raise HTTPException(
+            status_code=413,
+            detail="AI input exceeds the 100,000-token limit. Reduce the supplied code or diff.",
+        ) from exc
 
     except GroqAPIError as exc:
         if exc.status_code == 429:

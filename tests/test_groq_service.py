@@ -209,3 +209,64 @@ def test_groq_service_timeout_propagates(monkeypatch):
                 "interface User {}",
             )
         )
+
+
+def test_groq_service_accepts_exact_token_limit(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(
+        groq_service,
+        "count_prompt_tokens",
+        lambda system, user: groq_service.MAX_INPUT_TOKENS,
+    )
+
+    async def mock_post(self, url, **kwargs):
+        return make_response({
+            "choices": [{
+                "message": {"content": json.dumps(VALID_AI_RESULT)}
+            }]
+        })
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
+
+    result = run_async(
+        groq_service.generate_ai_analysis("diff", "interface User {}")
+    )
+
+    assert result["explanation"] == VALID_AI_RESULT["explanation"]
+
+
+def test_groq_service_rejects_over_token_limit_before_provider_call(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(
+        groq_service,
+        "count_prompt_tokens",
+        lambda system, user: groq_service.MAX_INPUT_TOKENS + 1,
+    )
+
+    provider_called = False
+
+    async def mock_post(self, url, **kwargs):
+        nonlocal provider_called
+        provider_called = True
+        raise AssertionError("Provider must not be called.")
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", mock_post)
+
+    with pytest.raises(groq_service.GroqInputTooLargeError) as exc:
+        run_async(
+            groq_service.generate_ai_analysis("diff", "interface User {}")
+        )
+
+    assert exc.value.token_count == groq_service.MAX_INPUT_TOKENS + 1
+    assert exc.value.token_limit == groq_service.MAX_INPUT_TOKENS
+    assert provider_called is False
+
+
+def test_groq_service_counts_special_token_like_source_text():
+    count = groq_service.count_prompt_tokens(
+        "Analyze the source code.",
+        'const marker = "<|im_start|>";',
+    )
+
+    assert isinstance(count, int)
+    assert count > 0

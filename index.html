@@ -876,8 +876,9 @@ loadPreset("demo");
 run();
 /* ===== OpenAPI Workbench: FastAPI integration ===== */
 
-async function openApiRequest(endpoint, formData, resultId, maxSize) {
+async function openApiRequest(endpoint, formData, resultId, maxSize, buttonId) {
   const output = $(resultId);
+  const button = $(buttonId);
   const baseUrl = $("api-base-url").value.trim().replace(/\/+$/, "");
 
   if (!baseUrl) {
@@ -894,7 +895,11 @@ async function openApiRequest(endpoint, formData, resultId, maxSize) {
     return;
   }
 
+  const originalText = button.textContent;
+  button.disabled = true;
+  button.textContent = "Processing...";
   output.textContent = "Processing request...";
+
   try {
     const response = await fetch(`${baseUrl}/api/v1/${endpoint}`, {
       method: "POST",
@@ -921,6 +926,9 @@ async function openApiRequest(endpoint, formData, resultId, maxSize) {
   } catch (error) {
     output.textContent =
       `Request failed: ${error.message}\n\nCheck that the FastAPI server is running and that its CORS settings allow this frontend origin.`;
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
   }
 }
 
@@ -939,7 +947,7 @@ $("validate-btn").addEventListener("click", async () => {
 
   const form = new FormData();
   form.append("file", file);
-  await openApiRequest("validate", form, "validate-result", 5 * 1024 * 1024);
+  await openApiRequest("validate", form, "validate-result", 5 * 1024 * 1024, "validate-btn");
 });
 
 $("validate-bundle-btn").addEventListener("click", async () => {
@@ -955,7 +963,7 @@ $("validate-bundle-btn").addEventListener("click", async () => {
   const form = new FormData();
   form.append("file", file);
   form.append("main_file", mainFile);
-  await openApiRequest("validate-bundle", form, "validate-bundle-result", 20 * 1024 * 1024);
+  await openApiRequest("validate-bundle", form, "validate-bundle-result", 20 * 1024 * 1024, "validate-bundle-btn");
 });
 
 $("compare-btn").addEventListener("click", async () => {
@@ -966,7 +974,7 @@ $("compare-btn").addEventListener("click", async () => {
   const form = new FormData();
   form.append("old_file", oldFile);
   form.append("new_file", newFile);
-  await openApiRequest("compare", form, "compare-result", 10 * 1024 * 1024);
+  await openApiRequest("compare", form, "compare-result", 10 * 1024 * 1024, "compare-btn");
 });
 
 $("compare-bundles-btn").addEventListener("click", async () => {
@@ -988,7 +996,7 @@ $("compare-bundles-btn").addEventListener("click", async () => {
   form.append("old_main_file", oldMain);
   form.append("new_main_file", newMain);
 
-  await openApiRequest("compare-bundles", form, "compare-bundles-result", 40 * 1024 * 1024);
+  await openApiRequest("compare-bundles", form, "compare-bundles-result", 40 * 1024 * 1024, "compare-bundles-btn");
 });
 
 

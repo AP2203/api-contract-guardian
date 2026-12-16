@@ -18,3 +18,4 @@ tree-sitter-typescript==0.23.2
 
 # Environment configuration
 python-dotenv
+openai-harmony==0.0.8

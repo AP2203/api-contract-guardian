@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 import httpx
+import openai_harmony as harmony
 from dotenv import load_dotenv
 
 from backend.services.typescript_ast import analyze_typescript
@@ -13,12 +14,40 @@ load_dotenv(dotenv_path=PROJECT_ROOT / ".env")
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 GROQ_MODEL = "openai/gpt-oss-20b"
+MAX_INPUT_TOKENS = 100_000
+
+_HARMONY_ENCODING = harmony.load_harmony_encoding(
+    harmony.HarmonyEncodingName.HARMONY_GPT_OSS
+)
 
 
 class GroqAPIError(Exception):
     def __init__(self, status_code: int):
         self.status_code = status_code
         super().__init__(f"Groq API returned HTTP {status_code}")
+
+
+class GroqInputTooLargeError(Exception):
+    def __init__(self, token_count: int, token_limit: int):
+        self.token_count = token_count
+        self.token_limit = token_limit
+        super().__init__(
+            f"AI input contains {token_count} tokens; limit is {token_limit}."
+        )
+
+
+def count_prompt_tokens(system_prompt: str, user_prompt: str) -> int:
+    conversation = harmony.Conversation(messages=[
+        harmony.Message(
+            author=harmony.Author(role=harmony.Role.SYSTEM),
+            content=[harmony.TextContent(text=system_prompt)],
+        ),
+        harmony.Message(
+            author=harmony.Author(role=harmony.Role.USER),
+            content=[harmony.TextContent(text=user_prompt)],
+        ),
+    ])
+    return len(_HARMONY_ENCODING.render_conversation(conversation))
 
 
 async def generate_ai_analysis(
@@ -56,6 +85,10 @@ BACKEND API DIFF:
 FRONTEND TYPESCRIPT SOURCE:
 {frontend_code}
 """
+
+    input_tokens = count_prompt_tokens(system_prompt, user_prompt)
+    if input_tokens > MAX_INPUT_TOKENS:
+        raise GroqInputTooLargeError(input_tokens, MAX_INPUT_TOKENS)
 
     payload = {
         "model": GROQ_MODEL,
